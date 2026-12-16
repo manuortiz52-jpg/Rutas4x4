@@ -668,7 +668,7 @@ async function downloadTiles(){ const k=$('#oLayer').value, z1=+$('#oZoom').valu
       done++; pr.style.width=(done/(done+list.length)*100)+'%'; lab.textContent=`${done} teselas${fail?' · '+fail+' fallidas':''}`; } };
   await Promise.all([work(),work(),work(),work()]);
   S.offlineTiles=(S.offlineTiles||0)+done-fail; save(); toast(dlStop?'Descarga detenida':'Mapa guardado para usar sin conexión'); renderAjustes(); }
-function renderAjustes(){ const st=S.settings;
+function renderAjustes(){ setTimeout(swStatus,0); const st=S.settings;
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   document.querySelector('.pane[data-p=ajustes]').innerHTML = `<h2>Ajustes</h2>
   <h3>Caminos con prohibición</h3><div class="seg" id="sLegal"><button data-v="avisar" class="${st.legal==='avisar'?'on':''}">Avisar</button><button data-v="evitar" class="${st.legal==='evitar'?'on':''}">Evitar al planificar</button></div>
@@ -676,6 +676,7 @@ function renderAjustes(){ const st=S.settings;
   <label class="chk"><input type="checkbox" id="sTracks" ${st.preferTracks?'checked':''}>Preferir pistas antes que asfalto</label>
   <h3>Puntos de interés en el mapa</h3><div class="card">${Object.entries(PT).filter(([k])=>k!=='mio').map(([k,p])=>`<label class="chk"><input type="checkbox" data-poi="${k}" ${st.poi[k]?'checked':''}><span class="poi" style="background:${p.c};display:inline-block">${p.l}</span>${esc(p.n)}</label>`).join('')}<small>Mantén pulsado el mapa (o clic derecho) para añadir un punto propio.</small></div>
   <h3>Mapas sin conexión</h3>
+  <p id="swSt"><small>Comprobando el modo sin conexión…</small></p>
   <p>Encuadra la zona en el mapa y descárgala. Las pistas, la normativa y los puntos de cada zona que cargas también se guardan.</p>
   <label class="f"><span>Mapa a descargar</span><select id="oLayer">${Object.entries(BASES).filter(([,b])=>b.off).map(([k,b])=>`<option value="${k}" ${k==='mtn'?'selected':''}>${esc(b.n)}</option>`).join('')}</select></label>
   <label class="f"><span>Detalle máximo</span><select id="oZoom"><option value="14">Medio (zoom 14)</option><option value="15" selected>Alto (zoom 15)</option><option value="16">Muy alto (zoom 16)</option></select></label>
@@ -687,6 +688,8 @@ function renderAjustes(){ const st=S.settings;
   <h3>Copia de seguridad</h3><p><small>Rutas, vehículo y puntos se guardan en este dispositivo. Haz copia de vez en cuando.</small></p>
   <div class="row"><button class="btn" id="bkOut">Copiar copia de seguridad</button><button class="btn" id="bkIn">Restaurar copia</button></div>
   <p><small>Datos de pistas, normativa y puntos: © colaboradores de OpenStreetMap (ODbL). Pueden estar incompletos o desactualizados.</small></p>`; }
+async function swStatus(){ const e=document.getElementById('swSt'); if(!e) return; let ok=false; try { ok=!!(await navigator.serviceWorker?.getRegistration())?.active; } catch {}
+  e.innerHTML = ok ? '<span class="st ok">Modo sin conexión activo</span> La app abre aunque no tengas cobertura.' : '<span class="st soon">Modo sin conexión no activo</span> <small>Abre la app instalada desde la pantalla de inicio con conexión una vez para activarlo.</small>'; }
 const ap=document.querySelector('.pane[data-p=ajustes]');
 ap.addEventListener('click', async e=>{ const t=e.target.closest('button'); if (!t) return; const st=S.settings;
   if (t.parentElement.id==='sLegal'){ st.legal=t.dataset.v; save(); renderAjustes(); updChips(); refreshActive(); }
