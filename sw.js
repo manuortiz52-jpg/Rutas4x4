@@ -1,6 +1,6 @@
 /* Rutas 4x4 — funcionamiento sin conexión */
-const SHELL = 'r4x4-shell-v6';
-const FILES = ['./', 'index.html', 'app.js', 'app.css', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/mqtt.min.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const SHELL = 'r4x4-shell-v7';
+const FILES = ['./', 'index.html', 'app.js?v=7', 'app.css?v=7', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/mqtt.min.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 const TILE_HOSTS = /(\.tile\.opentopomap\.org|tile\.openstreetmap\.org|www\.ign\.es)$/;
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
