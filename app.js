@@ -36,7 +36,7 @@ const MAINT = [
 const CHECK = ['Niveles: aceite, refrigerante, frenos','Presión de neumáticos y rueda de repuesto','Gato, base para gato y llave de ruedas','Eslinga o cinta de arrastre y grilletes','Pala y guantes','Compresor y manómetro','Baliza V16 conectada y chaleco','Extintor y botiquín','Linterna y batería externa del móvil','Herramientas, bridas, cinta americana y fusibles','Agua y comida de sobra','Mapas de la zona descargados y ruta guardada','He avisado a alguien de la ruta y la hora de vuelta'];
 const DEF = () => ({
   routes:[], pois:[], mates:[], zones:[], active:null,
-  settings:{legal:'avisar', maxLv:3, preferTracks:true, base:'topo', poi:{camping:1,libre:1,refugio:1,descanso:1,fuego:1,gaso:1,mirador:1,agua:1}, name:''},
+  settings:{legal:'evitar', maxLv:3, preferTracks:true, base:'topo', poi:{camping:1,libre:1,refugio:1,descanso:1,fuego:1,gaso:1,mirador:1,agua:1}, name:''},
   veh:{model:'Galloper Exceed corto 2.5 TDiC (1999)', km:'', clear:'', tyres:'', notes:'Ruedas más grandes que las de serie: +2/3 cm de altura libre.',
        maint:MAINT.map(([id,n,km,mo])=>({id,n,km,mo,lastKm:'',lastDate:''})), checks:{}, mods:[], log:[]}
 });
@@ -75,7 +75,7 @@ function segDist(p, a, b){ const k=Math.cos(p[0]*rad)*R*rad, kl=R*rad;
 function cum(g){ const c=[0]; for(let i=1;i<g.length;i++) c.push(c[i-1]+dist(g[i-1],g[i])); return c; }
 
 /* ---------- Datos OSM: red de pistas ---------- */
-const NET = {ways:new Map(), nodes:new Map(), adj:new Map(), grid:new Map(), fordNodes:new Set(), fords:[], pois:[], areas:[]};
+const NET = {barriers:new Map(), ways:new Map(), nodes:new Map(), adj:new Map(), grid:new Map(), fordNodes:new Set(), fords:[], pois:[], areas:[]};
 const CELL = 0.002;
 const ck = (la, lo) => Math.floor(la/CELL)+','+Math.floor(lo/CELL);
 
@@ -89,6 +89,60 @@ function legalOf(t){
     s='restr'; why = ({forestry:'Solo uso forestal',agricultural:'Solo uso agrícola',permit:'Necesita autorización',destination:'Solo acceso a destino',discouraged:'Desaconsejado'})[v] || 'Acceso restringido'; }
   if (cond) { if (s==='ok') s='restr'; why = (why?why+'. ':'')+'Restricción por temporada u horario: '+cond; }
   return {s, why, tag: k0 ? k0+'='+v : ''};
+}
+/* Normativa por comunidad (revisada dic. 2026). d = regla por defecto para pistas sin señal en el mapa */
+const CCAA={
+ 'ES-AN':{n:'Andalucía', d:'restr', law:'Decreto 208/1997, Reglamento Forestal de Andalucía', why:'En montes públicos solo se circula por las vías habilitadas para vehículos', fire:[601,1015,'Del 1 de junio al 15 de octubre está prohibido circular por pistas forestales en terreno forestal y en sus 400 m de alrededor']},
+ 'ES-AR':{n:'Aragón', d:'ok', law:'Decreto Legislativo 1/2017, Ley de Montes de Aragón', why:'Se puede circular por las pistas abiertas al tráfico general; las demás necesitan autorización'},
+ 'ES-AS':{n:'Asturias', d:'no', law:'Normativa forestal del Principado (BOPA 2011)', why:'Prohibido circular por pistas forestales fuera de la red viaria salvo autorización'},
+ 'ES-IB':{n:'Illes Balears', d:'no', law:'Decreto 125/2007', why:'Prohibido circular por caminos y pistas de terreno forestal salvo autorización'},
+ 'ES-CN':{n:'Canarias', d:'restr', law:'Normativa de espacios naturales de Canarias', why:'Muchas pistas en espacios protegidos necesitan autorización'},
+ 'ES-CB':{n:'Cantabria', d:'restr', law:'Ley 4/2006 de Conservación de la Naturaleza y normativa de montes', why:'Muchas pistas forestales están cerradas y otras necesitan permiso previo'},
+ 'ES-CM':{n:'Castilla-La Mancha', d:'restr', law:'Ley 3/2008 de Montes, arts. 44 y 45', why:'Prohibido por pistas forestales que no formen parte de la red pública de caminos'},
+ 'ES-CL':{n:'Castilla y León', d:'ok', law:'Ley 3/2009 de Montes de Castilla y León', why:'Se puede circular por pistas salvo que haya señal de prohibición'},
+ 'ES-CT':{n:'Cataluña', d:'ok', minW:4, law:'Ley 9/1995 de acceso motorizado al medio natural', why:'Solo por pistas de 4 m o más de ancho, asfaltadas o itinerarios autorizados'},
+ 'ES-VC':{n:'Comunitat Valenciana', d:'ok', law:'Decreto 91/2023, Reglamento de la Ley Forestal', why:'Se puede circular por pistas abiertas al tráfico general salvo señal'},
+ 'ES-EX':{n:'Extremadura', d:'restr', law:'Ley 12/2001 de Caminos Públicos y Decreto 49/2000 de vías pecuarias', why:'Los caminos públicos sí; las pistas forestales o privadas dependen del titular y la señal'},
+ 'ES-GA':{n:'Galicia', d:'restr', law:'Ley 7/2012 de Montes de Galicia, art. 98', why:'Las pistas forestales no públicas son solo para servidumbres, gestión y vigilancia'},
+ 'ES-MD':{n:'Comunidad de Madrid', d:'no', law:'Decreto 110/1988 y Ley 8/1998 de Vías Pecuarias', why:'Prohibido en montes gestionados por la Comunidad y en vías pecuarias salvo autorización o zona habilitada'},
+ 'ES-MC':{n:'Región de Murcia', d:'restr', law:'Normativa forestal y de prevención de incendios de Murcia', why:'Solo por pistas abiertas o autorizadas'},
+ 'ES-NC':{n:'Navarra', d:'ok', minW:2, law:'Ley Foral 13/1990 y Orden Foral 222/2016', why:'Permitido salvo prohibición expresa; prohibido en pistas de menos de 2 m y con riesgo de incendio extremo'},
+ 'ES-RI':{n:'La Rioja', d:'ok', minW:2, law:'Decreto 29/1994', why:'Permitido salvo pistas restringidas; prohibido en sendas de 2 m o menos y de noche en montes de utilidad pública'},
+ 'ES-PV':{n:'País Vasco', d:'no', law:'Normas forales de montes de Álava, Bizkaia y Gipuzkoa', why:'Solo por pistas autorizadas'},
+ 'PT':{n:'Portugal', d:'ok', law:'Decreto-Lei 82/2021 y Decreto-Lei 218/95', why:'Caminos rurales abiertos salvo señal; prohibido en playas, dunas, acantilados y reservas integrales', fireR:[701,930,'En el periodo crítico de incendios (normalmente del 1 de julio al 30 de septiembre), con riesgo muy elevado o máximo, se prohíbe circular por caminos forestales']}};
+const BARR_NO=['chain','bollard','block','jersey_barrier','log','kissing_gate','cycle_barrier'], BARR_R=['gate','lift_gate','swing_gate'];
+const RANK={ok:0, restr:1, no:2};
+function legalFull(w){ const t=w.t, c=w.c0, hw=t.highway; const base=legalOf(t); const reasons=[]; let s='ok';
+  const add=(lv,why,src)=>{ reasons.push({lv,why,src}); if (RANK[lv]>RANK[s]) s=lv; };
+  const explicit = ['motor_vehicle','motorcar','vehicle','access'].some(k=>t[k]);
+  const yes = ['yes','permissive','designated'].includes(t.motor_vehicle||t.motorcar||t.vehicle||t.access);
+  if (base.s!=='ok' || base.why) add(base.s, base.why, 'Señalizado en OpenStreetMap ('+base.tag+')');
+  for (const id of w.n){ const b=NET.barriers.get(id); if (!b) continue; const bt=b.t.barrier; const ba=b.t.motor_vehicle||b.t.access;
+    if (ba==='yes'||ba==='permissive') continue;
+    if (BARR_NO.includes(bt) || ba==='no' || ba==='private') { add('no', 'Barrera que impide el paso ('+bt+')', 'Barrera en el camino'); break; }
+    if (BARR_R.includes(bt)) { add('restr', 'Cancela o barrera: puede estar cerrada', 'Barrera en el camino'); } }
+  const unpaved = !c.asph;
+  if (unpaved && /\b(ca[ñn]ada|cordel|vereda|colada|v[ií]a pecuaria|descansadero|abrevadero|realenga|azagador|cabañera|camí ramader|carrerada)\b/i.test((t.name||'')+' '+(t.official_name||'')))
+    add('no', 'Vía pecuaria: solo vehículos agrícolas o con autorización expresa', 'Ley 3/1995 de Vías Pecuarias, art. 16');
+  if (/cortafuegos|tallafocs|firebreak/i.test(t.name||'') || t.man_made==='firebreak') add('no','Cortafuegos: prohibido circular','Ley 43/2003 de Montes, art. 54 bis');
+  if (unpaved && (hw==='track' || hw==='path' || hw==='bridleway')){
+    const mid=w.g[w.g.length>>1];
+    for (const a of inAreas(mid)){ if (a.nat) add(yes?'restr':'no', 'Dentro de '+a.kind+' '+a.name+': solo pistas autorizadas', 'Ley 30/2014 de Parques Nacionales y su plan de uso');
+      else if (!yes) add('restr', 'Dentro de '+a.kind+' '+a.name+': muchas pistas reguladas o cerradas', 'Ley 42/2007 del Patrimonio Natural y plan del espacio'); }
+    const R=CCAA[w.reg];
+    if (!R) { if (!explicit) add('restr','No se sabe en qué comunidad está la pista: comprueba la señal','Regla de la app ante la duda'); }
+    else {
+      if (!yes && R.d!=='ok') add(R.d, R.why, R.law+' ('+R.n+')');
+      const wd=parseFloat(t.width||t.est_width);
+      if (R.minW && !yes){ if (wd && wd<R.minW) add('no', 'Pista de '+wd+' m: en '+R.n+' el mínimo es '+R.minW+' m', R.law);
+        else if (!wd && R.minW>=4) add('restr', 'En '+R.n+' solo se circula por pistas de 4 m o más; esta no tiene el ancho en el mapa', R.law); }
+      const md=(new Date().getMonth()+1)*100+new Date().getDate();
+      if (R.fire && md>=R.fire[0] && md<=R.fire[1]) add('no', R.fire[2], R.law+' ('+R.n+')');
+      if (R.fireR && md>=R.fireR[0] && md<=R.fireR[1]) add('restr', R.fireR[2], R.law);
+    }
+  }
+  const main = reasons.filter(r=>r.lv===s)[0];
+  return {s, why: main ? main.why : '', tag: base.tag, reasons, reg:w.reg||''};
 }
 function classify(t){
   const hw = t.highway, surf = t.surface || '';
@@ -115,10 +169,15 @@ function classify(t){
   return {lv, asph, feat, legal:legalOf(t), surf, tt:t.tracktype||'', sm:t.smoothness||'', name:t.name||t.ref||''};
 }
 function ingest(data){
+  let reg='';
+  for (const el of data.elements || []) if (el.type==='area' && el.tags){ const t=el.tags;
+    if (t.admin_level==='4' && /^ES-/.test(t['ISO3166-2']||'')) reg=t['ISO3166-2'].replace(/^ES-(..).*/,'ES-$1');
+    if (t.admin_level==='2' && t['ISO3166-1']==='PT' && !reg) reg='PT'; }
   for (const el of data.elements || []) {
+    if (el.type==='node' && el.tags && el.tags.barrier) NET.barriers.set(el.id, {p:[el.lat,el.lon], t:el.tags});
     if (el.type === 'way' && el.geometry && el.tags && el.tags.highway) {
       const g = el.geometry.map(p => [p.lat, p.lon]);
-      NET.ways.set(el.id, {id:el.id, t:el.tags, g, n:el.nodes, c:classify(el.tags)});
+      NET.ways.set(el.id, {id:el.id, t:el.tags, g, n:el.nodes, reg, c:classify(el.tags)});
     } else if (el.type === 'node' && el.tags && el.tags.ford && !el.tags.tourism && !el.tags.amenity) {
       NET.fordNodes.add(el.id); if (!NET.fords.find(f=>f.id===el.id)) NET.fords.push({id:el.id, p:[el.lat, el.lon]});
     } else if (el.type === 'relation' && el.members) {
@@ -128,7 +187,7 @@ function ingest(data){
       if (!segs.length) continue;
       let bb=[90,180,-90,-180]; for (const s of segs) for (const p of s){ bb[0]=Math.min(bb[0],p[0]); bb[1]=Math.min(bb[1],p[1]); bb[2]=Math.max(bb[2],p[0]); bb[3]=Math.max(bb[3],p[1]); }
       const t = el.tags||{};
-      NET.areas.push({id:el.id, name:t.name||'Espacio protegido', kind:t.protection_title||t.designation||(t.boundary==='national_park'?'Parque nacional':'Espacio protegido'), segs, bb});
+      NET.areas.push({id:el.id, nat:t.boundary==='national_park'||t.protect_class==='2', name:t.name||'Espacio protegido', kind:t.protection_title||t.designation||(t.boundary==='national_park'?'Parque nacional':'Espacio protegido'), segs, bb});
     }
     const pt = el.tags && poiType(el.tags);
     if (pt) { const la = el.lat ?? el.center?.lat, lo = el.lon ?? el.center?.lon;
@@ -141,6 +200,7 @@ function rebuild(){
   for (const w of NET.ways.values()) {
     if (!w.c0) w.c0 = w.c;
     if (w.n.some(id=>NET.fordNodes.has(id)) && !w.c0.feat.includes('Vadeo')) w.c0.feat.unshift('Vadeo');
+    w.c0.legal = legalFull(w);
     w.c = withOvr(w);
     const oneway = w.t.oneway === 'yes';
     for (let i=0;i<w.g.length;i++){
@@ -266,8 +326,8 @@ function wayPopup(w){ const c=w.c;
   return `<b>${esc(c.name||'Pista sin nombre')}</b><br>${c.asph?'Asfalto':c.lv<0?'Dificultad sin datos':esc(LV[c.lv].n+' · '+LV[c.lv].d)}
   ${c.tt?'<br>Tipo de pista: '+esc(c.tt):''}${c.sm?'<br>Estado del firme: '+esc(c.sm):''}${c.surf?'<br>Superficie: '+esc(c.surf):''}
   ${c.feat.length?'<br>'+c.feat.map(esc).join(' · '):''}
-  ${c.legal.s!=='ok'?`<div class="warnbox">${esc(c.legal.why)}${c.legal.tag?' <small>('+esc(c.legal.tag)+')</small>':''}</div>`:''}
-  ${c.note?'<br><i>'+esc(c.note)+'</i>':''}<br><button class="btn sm" data-ovr="${w.id}">Corregir dificultad</button><br><small>Datos OpenStreetMap, vía ${w.id}. Las señales en el terreno mandan.</small>`; }
+  ${c.legal.s!=='ok'?`<div class="warnbox"><b>${c.legal.s==='no'?'Prohibido':'Dudoso: comprueba la señal'}</b>${(c.legal.reasons||[{why:c.legal.why,src:c.legal.tag}]).filter(r=>r.lv!=='ok').map(r=>`<br>${esc(r.why)} <small>(${esc(r.src)})</small>`).join('')}</div>`:c.legal.checked?`<div class="okbox">${esc(c.legal.checked)}</div>`:`<div class="okbox">Sin restricciones conocidas${CCAA[w.reg]?' en '+esc(CCAA[w.reg].n):''}. Manda la señal del terreno.</div>`}
+  ${c.note?'<br><i>'+esc(c.note)+'</i>':''}<br><button class="btn sm" data-ovr="${w.id}">Corregir esta pista</button><br><small>Datos OpenStreetMap, vía ${w.id}. Las señales en el terreno mandan.</small>`; }
 function drawNet(){
   netLayer.clearLayers(); areaLayer.clearLayers(); fordLayer.clearLayers();
   for (const w of NET.ways.values()){ const c=w.c;
@@ -313,11 +373,13 @@ document.addEventListener('click', e=>{ const id=e.target.dataset?.delpoi; if (i
 
 /* ---------- Carga de zona (Overpass) y caché sin conexión ---------- */
 const OVERPASS = ['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.private.coffee/api/interpreter'];
-function zoneQuery(bb){ return `[out:json][timeout:120];
+function zoneQuery(bb){ const [a,b,c,d]=bb.split(',').map(Number); const cla=((a+c)/2).toFixed(4), clo=((b+d)/2).toFixed(4); return `[out:json][timeout:120];
 (way["highway"~"^(track|unclassified|tertiary|residential|road)$"](${bb});
  way["highway"="service"]["service"!~"."](${bb});
  way["highway"~"^(path|bridleway)$"]["motor_vehicle"~"^(yes|permissive|designated)$"](${bb});)->.w;
 .w out geom;
+node(w.w)["barrier"];out;
+is_in(${cla},${clo})->.ar;area.ar["boundary"="administrative"]["admin_level"~"^(2|4)$"];out tags;
 node["ford"~"^(yes|stepping_stones)$"](${bb});out;
 (nwr["tourism"~"^(camp_site|caravan_site|alpine_hut|wilderness_hut|viewpoint|picnic_site)$"](${bb});
  nwr["amenity"~"^(shelter|fuel|drinking_water|water_point|bbq)$"](${bb});
@@ -338,15 +400,15 @@ async function loadZone(){
     const r = await modal(`<h3>No se ha podido cargar la zona</h3><p>${navigator.onLine?'Los servidores de datos no responden o la conexión está bloqueada ('+esc(err)+').':'No hay conexión. Usa una zona que ya hayas descargado.'}</p><p>¿Quieres probar la app con la zona de demostración? Son datos inventados para ver cómo funciona.</p>`, [['Cerrar',null],['Cargar demostración',1,'pri']]);
     if (r) loadDemo(); return; }
   ingest(data); drawNet(); refreshActive();
-  const z = {id:uid(), bbox:bb, date:today(), n:data.elements.length, name:'Zona '+(S.zones.length+1)};
+  const z = {v2:1, id:uid(), bbox:bb, date:today(), n:data.elements.length, name:'Zona '+(S.zones.length+1)};
   const c = await cacheOpen('r4x4-data');
   if (c) { try { await c.put('https://rutas4x4.local/zona/'+z.id, new Response(JSON.stringify(data), {headers:{'Content-Type':'application/json'}})); S.zones.push(z); save(); } catch {} }
   const nw=data.elements.filter(e=>e.type==='way').length, np=data.elements.filter(e=>e.tags&&poiType(e.tags)).length;
   toast(`Zona cargada: ${nw} pistas y caminos, ${np} puntos de interés${c?'. Guardada para usar sin conexión.':''}`, 5000);
 }
 async function restoreZones(){ const c=await cacheOpen('r4x4-data'); if (!c) return; let n=0;
-  for (const z of S.zones){ try { const r=await c.match('https://rutas4x4.local/zona/'+z.id); if (r){ const d=await r.json(); for (const el of d.elements||[]) if (el.type==='way'&&el.geometry&&el.tags?.highway) NET.ways.set(el.id,{id:el.id,t:el.tags,g:el.geometry.map(p=>[p.lat,p.lon]),n:el.nodes,c:classify(el.tags)}); else ingest({elements:[el]}); n++; } } catch {} }
-  if (n){ rebuild(); drawNet(); refreshActive(); } }
+  for (const z of S.zones){ try { const r=await c.match('https://rutas4x4.local/zona/'+z.id); if (r){ ingest(await r.json()); n++; } } catch {} }
+  if (n){ rebuild(); drawNet(); refreshActive(); if (S.zones.some(z=>!z.v2)) setTimeout(()=>toast('Vuelve a pulsar “Cargar zona” en tus zonas guardadas para aplicar la nueva normativa por comunidad.', 6000), 1500); } }
 
 /* ---------- Zona de demostración (datos inventados) ---------- */
 function loadDemo(){
@@ -366,6 +428,8 @@ function loadDemo(){
   poi(0,0,{amenity:'fuel',name:'Gasolinera de ejemplo'},-0.003); poi(4,2,{tourism:'viewpoint',name:'Mirador de ejemplo'}); poi(2,3,{natural:'spring',name:'Fuente de ejemplo'});
   const rg=[[1,1],[1,3],[3,3],[3,1],[1,1]].map(([i,j])=>({lat:P[i][j][0]+0.008,lon:P[i][j][1]+0.01}));
   els.push({type:'relation', id:7e9, tags:{boundary:'protected_area', name:'Espacio protegido de ejemplo', protection_title:'Parque natural'}, members:[{type:'way', role:'outer', geometry:rg}]});
+  els.push({type:'area', id:3600000001, tags:{admin_level:'4', boundary:'administrative', 'ISO3166-2':'ES-CL', name:'Castilla y León'}});
+  els[3].tags.name='Cañada Real de ejemplo'; els.push({type:'node', id:N(P[3][0][0],P[3][0][1]), lat:P[3][0][0], lon:P[3][0][1], tags:{barrier:'chain'}});
   ingest({elements:els}); drawNet(); map.fitBounds([P[0][0],P[4][4]], {padding:[30,30]});
   $('#preview').hidden=true; toast('Zona de demostración cargada (datos inventados). Ve a Rutas y pulsa Nueva ruta.', 5000);
 }
@@ -603,9 +667,18 @@ function renderAvisos(){ const f=fireStatus();
   <p>Si ves carteles de “batida” o “montería en curso”, no entres en esa pista. Ve despacio, con luces encendidas, y respeta las indicaciones de los puestos.</p>
   <h3>Tiempo en la zona</h3><div id="wx"></div><button class="btn sm" id="wxBtn">Actualizar con el centro del mapa</button>
   <h3>Normativa de circulación</h3>
-  <div class="card"><p>En España la circulación por pistas forestales la regula la Ley de Montes (art. 54 bis) y cada comunidad autónoma, con reglas distintas para parques naturales, épocas de incendio y grupos de vehículos. En Portugal hay limitaciones parecidas en áreas protegidas y en épocas de riesgo.</p>
-  <p>La app marca en morado los caminos que en OpenStreetMap tienen prohibición o acceso restringido, y en azul verdoso discontinuo los límites de espacios protegidos. <b>Si un camino no tiene datos no significa que esté permitido</b>: manda siempre la señal del terreno (cadena, barrera o señal de prohibido vehículos de motor).</p>
-  <p>Modo actual: <b>${S.settings.legal==='evitar'?'Evitar caminos prohibidos al planificar':'Avisar de los caminos prohibidos'}</b>. Se cambia en Ajustes.</p></div>`;
+  <div class="card"><p><b>Cómo decide la app si un camino está prohibido.</b> Gana siempre la regla más estricta de estas:</p>
+  <ol><li>Señales y barreras que están en el mapa: prohibido a vehículos, privado, cadenas, bolardos o cancelas.</li>
+  <li><b>Vías pecuarias</b> (cañadas, cordeles, veredas, coladas): prohibidas salvo vehículos agrícolas o con autorización (Ley 3/1995, art. 16).</li>
+  <li><b>Cortafuegos</b> y campo a través: siempre prohibidos (Ley 43/2003 de Montes, arts. 54 bis y 67).</li>
+  <li><b>Parques nacionales</b>: solo pistas autorizadas. <b>Parques naturales, Red Natura y otros espacios</b>: dudoso, porque cada plan de gestión cierra pistas distintas.</li>
+  <li>La <b>regla de la comunidad autónoma</b> para pistas sin señal (tabla de abajo), incluidos anchos mínimos y cierres por incendio.</li></ol>
+  <p>Morado fuerte es prohibido; morado suave es dudoso. Ante la duda, la app no lo da por permitido.</p></div>
+  <h3>Regla de cada comunidad</h3>
+  <div class="list card">${Object.entries(CCAA).map(([k,r])=>`<div class="it"><div class="grow"><b>${esc(r.n)}</b> <span class="st ${r.d==='ok'?'ok':r.d==='no'?'due':'soon'}">${r.d==='ok'?'Abiertas salvo señal':r.d==='no'?'Cerradas salvo autorización':'Dudoso: depende de la pista'}</span><br><small>${esc(r.why)}.${r.fire?' '+esc(r.fire[2])+'.':''}${r.fireR?' '+esc(r.fireR[2])+'.':''} ${esc(r.law)}.</small></div></div>`).join('')}</div>
+  <div class="warnbox"><b>Ayuntamientos, parques y cierres temporales.</b> Los ayuntamientos pueden cerrar sus caminos con una ordenanza y una señal, cada parque tiene su propio plan, y en verano las comunidades cierran pistas por riesgo de incendio. Hay más de 8.000 municipios y la app no puede conocerlos todos. <b>Si ves una señal de prohibido, una cadena o una barrera, manda la señal</b> aunque la app diga otra cosa. Puedes marcarlo con “Corregir esta pista”.</div>
+  <div class="card"><small><b>Otras normas a tener en cuenta:</b> en Aragón, Castilla-La Mancha, La Rioja y otras comunidades los grupos grandes de vehículos o las pruebas necesitan autorización o aviso previo, y en Cataluña los grupos de más de 4 coches en espacios naturales. Hay que circular despacio (muchas comunidades fijan 20, 30 o 40 km/h en pistas), sin salir de la rodada y con el vehículo con ITV, seguro y matrícula. Las reglas se revisaron en diciembre de 2026 a partir de las leyes citadas y pueden cambiar.</small></div>
+  <p>Modo actual: <b>${S.settings.legal==='evitar'?'Evitar caminos prohibidos al planificar':'Avisar de los caminos prohibidos'}</b>. Se cambia en Ajustes.</p>`;
   $('#wxBtn').onclick=()=>{ weather(); regionInfo(); }; weather(); regionInfo(); }
 
 /* ---------- Vehículo ---------- */
@@ -762,6 +835,7 @@ function updChips(){ $('#legalChip').textContent = S.settings.legal==='evitar'?'
 addEventListener('online', updChips); addEventListener('offline', updChips); updChips();
 
 /* ---------- Mejoras v2: estado ---------- */
+if (!S.legalV2){ S.settings.legal='evitar'; S.legalV2=1; save(); }
 S.ovr = S.ovr || {}; S.trips = S.trips || []; S.live = S.live || {code:'', on:false};
 if (!S.live.id) S.live.id = uid();
 if (S.settings.voice === undefined) S.settings.voice = true;
@@ -778,16 +852,20 @@ $('#hSos').onclick=()=>sos();
 
 /* ---------- Correcciones de dificultad ---------- */
 function withOvr(w){ const o=S.ovr[w.id]; if (!o) return w.c0;
-  return {...w.c0, lv:o.lv, feat:[...w.c0.feat.filter(f=>f!=='Corregido por ti'), 'Corregido por ti'], note:o.note||''}; }
+  let legal=w.c0.legal;
+  if (o.legal==='no') legal={...legal, s:'no', why:'Has marcado que hay señal de prohibido'};
+  if (o.legal==='ok') legal={...legal, s:'ok', why:'', checked:'Has comprobado que está abierta (la app decía: '+(w.c0.legal.why||'sin restricciones')+')'};
+  return {...w.c0, lv:o.lv==null?w.c0.lv:o.lv, legal, feat:[...w.c0.feat.filter(f=>f!=='Corregido por ti'), 'Corregido por ti'], note:o.note||''}; }
 document.addEventListener('click', async e=>{ const b=e.target.closest('[data-ovr]'); if (!b) return;
   const id=b.dataset.ovr, w=NET.ways.get(Number(id)); const cur=S.ovr[id]; const lv0 = cur ? cur.lv : (w?.c0?.lv ?? -1);
   map.closePopup();
-  const x=await modal(`<h3>Corregir dificultad</h3><p><small>Después de pasar por esta pista, ¿qué dificultad tiene de verdad? Se guarda en tu móvil y se usa al colorear y al planificar.</small></p>
+  const x=await modal(`<h3>Corregir esta pista</h3><p><small>Después de pasar por esta pista, ¿qué dificultad tiene de verdad? Se guarda en tu móvil y se usa al colorear y al planificar.</small></p>
     <div class="seg" id="ovSeg">${LV.map((l,i)=>`<button type="button" data-lv="${i}" class="${lv0===i?'on':''}">${l.n}</button>`).join('')}</div>
-    <input type="hidden" id="ovLv" value="${lv0>=0?lv0:''}"><label class="f"><span>Nota (opcional)</span><input id="ovNote" value="${esc(cur?.note||'')}" placeholder="Ej. surcos profundos después de llover"></label>`,
+    <input type="hidden" id="ovLv" value="${lv0>=0?lv0:''}">
+    <h3>¿Se puede circular?</h3><select id="ovLegal"><option value="">Lo que diga la app</option><option value="no" ${cur?.legal==='no'?'selected':''}>He visto señal de prohibido o cadena</option><option value="ok" ${cur?.legal==='ok'?'selected':''}>He comprobado que está abierta a vehículos</option></select><label class="f"><span>Nota (opcional)</span><input id="ovNote" value="${esc(cur?.note||'')}" placeholder="Ej. surcos profundos después de llover"></label>`,
     [...(cur?[['Quitar corrección','del','danger']]:[]), ['Cancelar',null], ['Guardar',1,'pri']]);
   if (!x) return;
-  if (x.v==='del') delete S.ovr[id]; else if (x.f.ovLv!=='') S.ovr[id]={lv:+x.f.ovLv, note:x.f.ovNote, date:today()}; else return;
+  if (x.v==='del') delete S.ovr[id]; else if (x.f.ovLv!=='' || x.f.ovLegal) S.ovr[id]={lv:x.f.ovLv===''?null:+x.f.ovLv, legal:x.f.ovLegal||'', note:x.f.ovNote, date:today()}; else return;
   save(); rebuild(); drawNet(); refreshActive(); toast('Corrección guardada'); });
 $('#mBody').addEventListener('click', e=>{ const b=e.target.closest('[data-lv]'); if (!b) return;
   b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b)); $('#ovLv').value=b.dataset.lv; });
