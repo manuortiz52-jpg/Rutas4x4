@@ -90,6 +90,9 @@ label.f{display:block;margin:8px 0}label.f>span{display:block;font-size:14px;col
 .tag.mud{background:#8d5a2b33}
 .warnbox{border-left:5px solid var(--ban);background:light-dark(#f6ecfa,#2a1d30);padding:10px 12px;border-radius:8px;margin:8px 0}
 .okbox{border-left:5px solid var(--g);background:light-dark(#eaf6ec,#18281b);padding:10px 12px;border-radius:8px;margin:8px 0}
+.warnbox.dud{border-left-color:#f2c200;background:light-dark(#fff8db,#2e2810)}
+.notebox{border-left:5px solid #74c0fc;background:light-dark(#eef6fd,#16232e);padding:8px 12px;border-radius:8px;margin:8px 0;font-size:.92em}
+#legend i.dud{background:repeating-linear-gradient(90deg,#f2c200 0 4px,transparent 4px 8px);outline:1px solid #1f1a15}
 .firebox{border-left:5px solid var(--r);background:light-dark(#fdeaea,#331a1a);padding:10px 12px;border-radius:8px;margin:8px 0}
 
 .list .it{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
