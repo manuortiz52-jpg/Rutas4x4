@@ -372,7 +372,7 @@ function drawPois(){ poiLayer.clearLayers();
 document.addEventListener('click', e=>{ const id=e.target.dataset?.delpoi; if (id){ S.pois=S.pois.filter(p=>p.id!==id); save(); map.closePopup(); drawPois(); } });
 
 /* ---------- Carga de zona (Overpass) y caché sin conexión ---------- */
-const OVERPASS = ['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 function zoneQuery(bb){ const [a,b,c,d]=bb.split(',').map(Number); const cla=((a+c)/2).toFixed(4), clo=((b+d)/2).toFixed(4); return `[out:json][timeout:120];
 (way["highway"~"^(track|unclassified|tertiary|residential|road)$"](${bb});
  way["highway"="service"]["service"!~"."](${bb});
@@ -393,10 +393,13 @@ async function loadZone(){
   const bb = [b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(4)).join(',');
   const btn=$('#fabLoad'); btn.disabled=true; btn.textContent='Cargando…';
   let data=null, err='';
-  for (const u of OVERPASS){ try { const r=await fetch(u, {method:'POST', body:'data='+encodeURIComponent(zoneQuery(bb)), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
-      if (!r.ok) { err='servidor '+r.status; continue; } data=await r.json(); break; } catch(e){ err=e.message; } }
+  for (let round=0; round<3 && !data; round++){
+    if (round){ btn.textContent='Reintentando…'; await new Promise(r=>setTimeout(r, 4000*round)); }
+    for (const u of OVERPASS){ try { const r=await fetch(u, {method:'POST', body:'data='+encodeURIComponent(zoneQuery(bb)), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+        const txt=await r.text(); if (!r.ok) { err='servidor ocupado ('+r.status+')'; continue; }
+        try { const j=JSON.parse(txt); if (j.remark && /error|timed out|runtime/i.test(j.remark) && !(j.elements||[]).length) { err=j.remark.slice(0,80); continue; } data=j; break; } catch { err='respuesta no válida del servidor'; } } catch(e){ err=e.message; } } }
   btn.disabled=false; btn.textContent='Cargar zona';
-  if (!data){ isPreview = isPreview || !navigator.onLine || /fetch|Load failed|NetworkError/i.test(err);
+  if (!data){ isPreview = isPreview || !navigator.onLine || (window.self!==window.top && /fetch|Load failed|NetworkError/i.test(err));
     const r = await modal(`<h3>No se ha podido cargar la zona</h3><p>${navigator.onLine?'Los servidores de datos no responden o la conexión está bloqueada ('+esc(err)+').':'No hay conexión. Usa una zona que ya hayas descargado.'}</p><p>¿Quieres probar la app con la zona de demostración? Son datos inventados para ver cómo funciona.</p>`, [['Cerrar',null],['Cargar demostración',1,'pri']]);
     if (r) loadDemo(); return; }
   ingest(data); drawNet(); refreshActive();
