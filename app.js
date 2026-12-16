@@ -44,11 +44,13 @@ let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || DEF(); } catch { S = DEF(); }
 { const d = DEF(); S = {...d, ...S, settings:{...d.settings, ...(S.settings||{})}, veh:{...d.veh, ...(S.veh||{})}};
   for (const m of d.veh.maint) if (!S.veh.maint.find(x=>x.id===m.id)) S.veh.maint.push(m); }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+const saveNow = () => { clearTimeout(saveT); saveT=null; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+let saveT=null; const save = () => { clearTimeout(saveT); saveT=setTimeout(saveNow, 400); };
+addEventListener('pagehide', saveNow); document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='hidden') saveNow(); });
 
 /* ---------- UI helpers ---------- */
 let toastT;
-function toast(msg, ms=3200){ const t=$('#toast'); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true, ms); }
+function toast(msg, ms=3200, force){ if (typeof draft!=='undefined' && draft && !force) return; const t=$('#toast'); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true, ms); }
 function modal(html, btns){ return new Promise(res=>{ $('#mBody').innerHTML=html; const b=$('#mBtns'); b.innerHTML='';
   btns.forEach(([label,val,cls])=>{ const x=document.createElement('button'); x.className='btn '+(cls||''); x.textContent=label;
     x.onclick=()=>{ const out={}; $('#mBody').querySelectorAll('[id]').forEach(e=>{ if('value' in e) out[e.id]=e.type==='checkbox'?e.checked:e.value; });
@@ -126,8 +128,8 @@ function legalFull(w){ const t=w.t, c=w.c0, hw=t.highway; const base=legalOf(t);
     add('no', 'Vía pecuaria: solo vehículos agrícolas o con autorización expresa', 'Ley 3/1995 de Vías Pecuarias, art. 16');
   if (/cortafuegos|tallafocs|firebreak/i.test(t.name||'') || t.man_made==='firebreak') add('no','Cortafuegos: prohibido circular','Ley 43/2003 de Montes, art. 54 bis');
   if (unpaved && (hw==='track' || hw==='path' || hw==='bridleway')){
-    const mid=w.g[w.g.length>>1];
-    for (const a of inAreas(mid)){ if (a.nat) add(yes?'restr':'no', 'Dentro de '+a.kind+' '+a.name+': solo pistas autorizadas', 'Ley 30/2014 de Parques Nacionales y su plan de uso');
+    if (w.paN!==NET.areas.length){ w.pa=inAreas(w.g[w.g.length>>1]); w.paN=NET.areas.length; }
+    for (const a of w.pa){ if (a.nat) add(yes?'restr':'no', 'Dentro de '+a.kind+' '+a.name+': solo pistas autorizadas', 'Ley 30/2014 de Parques Nacionales y su plan de uso');
       else if (!yes) add('restr', 'Dentro de '+a.kind+' '+a.name+': muchas pistas reguladas o cerradas', 'Ley 42/2007 del Patrimonio Natural y plan del espacio'); }
     const R=CCAA[w.reg];
     if (!R) { if (!explicit) add('restr','No se sabe en qué comunidad está la pista: comprueba la señal','Regla de la app ante la duda'); }
@@ -196,6 +198,7 @@ function ingest(data){
   rebuild();
 }
 function rebuild(){
+  NET.ver=(NET.ver||0)+1;
   NET.nodes.clear(); NET.adj.clear(); NET.grid.clear();
   for (const w of NET.ways.values()) {
     if (!w.c0) w.c0 = w.c;
@@ -250,14 +253,20 @@ function astar(s, t){
   const path=[]; let cur=t; while (cur!==s){ const [p,w]=prev.get(cur); path.push([cur,w]); cur=p; } path.reverse();
   return path; }
 
+const LEGS=new Map();
 function buildRoute(r){
   const g=[], ew=[]; r.wpIdx=[];
-  const add=(p,w)=>{ if (g.length && dist(g[g.length-1],p)<0.5) { r.wpIdx[r.wpIdx.length-1]===g.length-1; return; } g.push(p); ew.push(w); };
+  const add=(p,w)=>{ if (g.length && dist(g[g.length-1],p)<0.5) return; g.push(p); ew.push(w); };
+  const st=S.settings, sk=[NET.ver, st.legal, st.maxLv, st.preferTracks, Object.keys(S.ovr||{}).length].join(',');
   for (let k=0;k<r.wps.length;k++){
     const wp=[r.wps[k].lat, r.wps[k].lng];
     if (k===0){ add(wp,null); r.wpIdx.push(0); continue; }
-    const a=[r.wps[k-1].lat, r.wps[k-1].lng]; const sa=snap(a), sb=snap(wp); let path=null;
-    if (sa && sb && sa.d<1500 && sb.d<1500) path = sa.id===sb.id ? [] : astar(sa.id, sb.id);
+    const a=[r.wps[k-1].lat, r.wps[k-1].lng]; const key=a.join()+'|'+wp.join()+'|'+sk;
+    let leg=LEGS.get(key);
+    if (!leg){ const sa=snap(a), sb=snap(wp); let path=null;
+      if (sa && sb && sa.d<1500 && sb.d<1500) path = sa.id===sb.id ? [] : astar(sa.id, sb.id);
+      leg={sa, path}; if (LEGS.size>400) LEGS.clear(); LEGS.set(key, leg); }
+    const {sa, path}=leg;
     if (path) { add(NET.nodes.get(sa.id), 'x'); for (const [nid,w] of path) add(NET.nodes.get(nid), w); add(wp,'x'); }
     else add(wp, null);
     r.wpIdx.push(g.length-1);
@@ -270,7 +279,7 @@ function analyze(r, matchAll){
   let cur=null;
   for (let i=1;i<g.length;i++){
     let w = null;
-    if (!matchAll && r.edgeW && r.edgeW[i] && r.edgeW[i]!=='x') w = NET.ways.get(r.edgeW[i]);
+    if (!matchAll && r.edgeW && r.edgeW[i] && r.edgeW[i]!=='x') w = NET.ways.get(r.edgeW[i]) || matchWay([(g[i-1][0]+g[i][0])/2,(g[i-1][1]+g[i][1])/2]);
     else if (matchAll || (r.edgeW && r.edgeW[i]==='x')) w = matchWay([(g[i-1][0]+g[i][0])/2,(g[i-1][1]+g[i][1])/2]);
     const c = w ? w.c : null, k = keyOf(c), d = dist(g[i-1], g[i]);
     if (r.edgeW && r.edgeW[i]==='x' && !w && cur) { cur.i1=i; cur.m+=d; continue; }
@@ -280,7 +289,9 @@ function analyze(r, matchAll){
   r.segs = segs.map(({k,...s})=>s);
   const seen=new Set();
   for (let i=0;i<g.length;i+=Math.max(1,Math.floor(g.length/250))) for (const a of inAreas(g[i])) if(!seen.has(a.id)){ seen.add(a.id); r.areas.push({name:a.name, kind:a.kind}); }
-  for (const f of NET.fords){ for (let i=1;i<g.length;i++) if (segDist(f.p,g[i-1],g[i])<20){ r.fordPts.push(f.p); break; } }
+  if (g.length>1 && NET.fords.length){ let bb=[90,180,-90,-180]; for (const p of g){ if(p[0]<bb[0])bb[0]=p[0]; if(p[1]<bb[1])bb[1]=p[1]; if(p[0]>bb[2])bb[2]=p[0]; if(p[1]>bb[3])bb[3]=p[1]; }
+    const m=0.0005; for (const f of NET.fords){ if (f.p[0]<bb[0]-m||f.p[0]>bb[2]+m||f.p[1]<bb[1]-m||f.p[1]>bb[3]+m) continue;
+      for (let i=1;i<g.length;i++) if (segDist(f.p,g[i-1],g[i])<20){ r.fordPts.push(f.p); break; } } }
   applySlope(r);
   r.stats = stats(r);
 }
@@ -338,7 +349,7 @@ function drawNet(){
     if (c.legal.s!=='ok') netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:BAN, weight:c.legal.s==='no'?7:5, opacity:c.legal.s==='no'?.9:.55, dashArray:'2 9', lineCap:'round'}).bindPopup(()=>wayPopup(w)));
   }
   for (const a of NET.areas) for (const s of a.segs) areaLayer.addLayer(L.polyline(s, {renderer:rNet, color:'#0b7285', weight:2.5, dashArray:'10 6', opacity:.8, interactive:true}).bindTooltip(esc(a.kind+': '+a.name), {sticky:true}));
-  for (const f of NET.fords) fordLayer.addLayer(L.marker(f.p, {icon:L.divIcon({className:'', html:'<div class="ford">≈</div>', iconSize:[20,20]})}).bindPopup('<b>Vadeo</b><br>Comprueba la profundidad a pie antes de cruzar y no pases con corriente fuerte. Tras vadeos profundos revisa el aceite de diferenciales.'));
+  for (const f of NET.fords) fordLayer.addLayer(L.circleMarker(f.p, {renderer:rNet, radius:6, color:'#fff', weight:2, fillColor:'#1c7ed6', fillOpacity:1}).bindPopup('<b>Vadeo</b><br>Comprueba la profundidad a pie antes de cruzar y no pases con corriente fuerte. Tras vadeos profundos revisa el aceite de diferenciales.'));
   drawPois();
 }
 
@@ -361,9 +372,9 @@ const poiIcon = k => L.divIcon({className:'', html:`<div class="poi" style="back
 function poiPopup(p){ const t=p.t||{}, k=p.k; let h=`<b>${esc(t.name||PT[k].n)}</b><br><small>${esc(PT[k].n)}</small>`;
   if (k==='fuego') h += `<div class="firebox">${esc(fireStatus().short)} Usa solo la barbacoa habilitada y comprueba el aviso del día.</div>`;
   if (k==='libre') h += '<br><small>Marcado como gratuito o básico en el mapa. La acampada libre está prohibida o limitada en casi toda España: comprueba la norma del municipio o comunidad.</small>';
-  if (k==='agua' && t.potable==='no' || t.drinking_water==='no') h += '<br>Agua no potable';
+  if (k==='agua' && (t.potable==='no' || t.drinking_water==='no')) h += '<br>Agua no potable';
   if (t.fee) h += '<br>De pago: '+esc(t.fee); if (t.opening_hours) h += '<br>Horario: '+esc(t.opening_hours);
-  if (t.phone) h += '<br>Tel.: '+esc(t.phone); if (t.website) h += `<br><a href="${esc(t.website)}" target="_blank" rel="noopener">Web</a>`;
+  if (t.phone) h += '<br>Tel.: '+esc(t.phone); if (/^https?:\/\//i.test(t.website||'')) h += `<br><a href="${esc(t.website)}" target="_blank" rel="noopener">Web</a>`;
   if (p.note) h += '<br>'+esc(p.note);
   if (k==='mio') h += `<br><button class="btn sm danger" data-delpoi="${esc(p.id)}">Borrar punto</button>`;
   return h; }
@@ -448,7 +459,7 @@ function drawRoute(r){ routeLayer.clearLayers(); wpLayer.clearLayers(); if (!r |
     routeLayer.addLayer(L.polyline(pts, {color:segColor(x), weight:7, dashArray:x.lv===-2?'8 8':null}).bindPopup(()=>tramoHtml(x)));
     if (x.legal.s!=='ok' && x.legal.s!=='?') routeLayer.addLayer(L.polyline(pts, {color:BAN, weight:12, opacity:.5, dashArray:'2 12', lineCap:'round'})); }
   if (!(r.segs||[]).length && g.length>1) routeLayer.addLayer(L.polyline(g, {color:UNK, weight:6}));
-  if (r.source==='plan' || draft===r) r.wps.forEach((w,i)=>{ const st=w.stage || i===r.wps.length-1 && r.type!=='dia' && r.wps.length>1;
+  if (r.source==='plan' || draft===r) r.wps.forEach((w,i)=>{
     const m=L.marker([w.lat,w.lng], {draggable: draft===r, icon:L.divIcon({className:'', html:`<div class="wp${w.stage?' stage':''}">${i+1}</div>`, iconSize:[26,26]})}).addTo(wpLayer);
     if (draft===r){ m.on('dragend', e=>{ const ll=e.target.getLatLng(); w.lat=ll.lat; w.lng=ll.lng; replan(); });
       m.bindPopup(()=>{ const d=document.createElement('div'); d.innerHTML=`<b>Punto ${i+1}</b><br>`;
@@ -458,13 +469,20 @@ function drawRoute(r){ routeLayer.clearLayers(); wpLayer.clearLayers(); if (!r |
 function tramoHtml(x){ return `<b>${esc(segLabel(x))}</b>${x.name?'<br>'+esc(x.name):''}<br>${fmtKm(x.m)}${x.surf?' · '+esc(x.surf):''}
   ${x.feat.length?'<br>'+x.feat.map(esc).join(' · '):''}${x.legal.s!=='ok'&&x.legal.s!=='?'?`<div class="warnbox">${esc(x.legal.why)}</div>`:''}`; }
 function replan(){ const r=draft; if (!r) return; if (r.wps.length) buildRoute(r); else { r.geom=[]; r.segs=[]; r.stats=stats(r); } drawRoute(r); renderRutas(); }
-function refreshActive(){ const r=activeRoute(); if (!r) return; if (r.source==='plan') buildRoute(r); else analyze(r, true); drawRoute(r); renderRutas(); }
+function refreshActive(){ const r=activeRoute(); if (!r) return; if (r===draft && r.source==='plan') buildRoute(r); else analyze(r, r.source!=='plan'); drawRoute(r); renderRutas(); }
 map.on('click', e=>{ if (draft && draft.source==='plan'){ draft.wps.push({lat:e.latlng.lat, lng:e.latlng.lng, stage:false}); replan(); } });
 map.on('contextmenu', async e=>{ const r=await modal(`<h3>Añadir punto propio</h3><label class="f"><span>Nombre</span><input id="pn"></label><label class="f"><span>Nota (opcional)</span><input id="pd"></label>`, [['Cancelar',null],['Guardar',1,'pri']]);
   if (r){ S.pois.push({id:uid(), k:'mio', p:[e.latlng.lat,e.latlng.lng], t:{name:r.f.pn||'Mi punto'}, note:r.f.pd}); save(); drawPois(); } });
 
+let planOn=false;
+function setPlan(on){ if (on===planOn) return; planOn=on; document.body.classList.toggle('plan', on); map.closePopup();
+  for (const l of [poiLayer, fordLayer, mateLayer]) on ? map.removeLayer(l) : l.addTo(map); if (!on) poiZoom();
+  if (on) { $('#toast').hidden=true; $('#preview').hidden=true; } }
+map.on('popupopen', e=>{ if (planOn && !wpLayer.hasLayer(e.popup._source)) map.closePopup(e.popup); });
+function poiZoom(){ if (planOn) return; const z=map.getZoom()>=12; if (z && !map.hasLayer(poiLayer)) poiLayer.addTo(map); if (!z && map.hasLayer(poiLayer)) map.removeLayer(poiLayer); }
+map.on('zoomend', poiZoom);
 function newRoute(){ draft={id:uid(), name:'', type:'dia', wps:[], geom:[], segs:[], source:'plan', created:today()}; draft.stats=stats(draft); S.active=null; drawRoute(draft); openTab('rutas'); setSheet('peek'); renderRutas();
-  toast('Toca el mapa para añadir puntos. Mantén pulsado un punto para moverlo.'); if (!NET.ways.size) setTimeout(()=>toast('Consejo: pulsa “Cargar zona” para que la ruta siga las pistas reales.', 4500), 3300); }
+}
 
 /* ---------- GPX / KML ---------- */
 function toGPX(r){ const x=s=>esc(s); const st=r.stats||stats(r);
@@ -527,15 +545,15 @@ function tramosHtml(r){ if (!r.segs?.length) return '';
    <div class="tags">${x.feat.map(f=>`<span class="tag ${f==='Vadeo'?'water':f.startsWith('Barro')||f.startsWith('Tierra')?'mud':''}">${esc(f)}</span>`).join('')}${x.legal.s!=='ok'&&x.legal.s!=='?'?`<span class="tag w">${esc(x.legal.why)}</span>`:''}</div></div>
    <div style="display:grid;gap:4px"><button class="btn sm" data-zoomseg="${i}">${fmtKm(x.m)}</button>${x.wid?`<button class="btn sm" data-ovr="${x.wid}">Corregir</button>`:''}</div></div>`).join(''); }
 function renderRutas(){
-  const p=document.querySelector('.pane[data-p=rutas]'); const r=activeRoute(); let h='';
+  const p=document.querySelector('.pane[data-p=rutas]'); const r=activeRoute(); let h=''; setPlan(!!draft);
   if (draft){ const ds=draft.stats||stats(draft); const peek=$('#sheet').classList.contains('peek');
-    h += `<div class="peekbar"><div class="grow"><b>${fmtKm(ds.total)} · ${fmtH(ds.h)}</b><br><small>${draft.wps.length} puntos · toca el mapa para añadir</small></div><button class="btn" id="rUndo">Deshacer</button><button class="btn pri" id="rSave">Guardar</button><button class="btn" id="rMore">${peek?'Detalles':'Ver mapa'}</button></div>
-    <h2>${draft.source==='plan'?'Planificar ruta':'Editar ruta'}</h2>
+    h += `<div class="peekbar"><div class="grow"><b>${fmtKm(ds.total)} · ${fmtH(ds.h)}</b><br><small>${draft.wps.length} puntos · ${!NET.ways.size?'sin zona cargada: línea recta':draft.wps.length?'toca para añadir, arrastra para mover':'toca el mapa para empezar'}</small></div>${NET.ways.size?'':'<button class="btn" id="rLoadZ">Cargar zona</button>'}<button class="btn" id="rUndo">Deshacer</button><button class="btn pri" id="rSave">Guardar</button><button class="btn" id="rMore">${peek?'Detalles':'Ver mapa'}</button></div>
+    ${peek ? '' : `<h2>${draft.source==='plan'?'Planificar ruta':'Editar ruta'}</h2>
     <label class="f"><span>Nombre</span><input id="rName" value="${esc(draft.name)}" placeholder="Por ejemplo: Pistas de la sierra"></label>
     <div class="seg" id="rType">${Object.entries(TYPES).map(([k,v])=>`<button data-k="${k}" class="${draft.type===k?'on':''}">${v}</button>`).join('')}</div>
     <p><small>Toca el mapa para añadir puntos de paso. Arrastra un punto para moverlo y tócalo para borrarlo o marcar fin de etapa. ${NET.ways.size?'La ruta sigue las pistas cargadas.':'<b>Sin zona cargada: se unen en línea recta.</b>'}</small></p>
     <div class="row"><button class="btn" id="rRev">Invertir</button><button class="btn" id="rLoop">Cerrar circular</button><button class="btn" id="rCancel">Cancelar</button></div>
-    ${statsHtml(draft)}${profileHtml(draft)}${stagesHtml(draft)}${tramosHtml(draft)}`; }
+    ${statsHtml(draft)}${profileHtml(draft)}${stagesHtml(draft)}${tramosHtml(draft)}`}`; }
   else if (r){ h += `<div class="row"><button class="btn sm" id="rBack">← Mis rutas</button></div><h2>${esc(r.name)}</h2><small>${esc(TYPES[r.type]||'')} · ${r.source==='gpx'?'Importada':r.source==='track'?'Grabada con GPS':'Planificada'} · ${esc(r.created)}</small>
     <div class="row" style="margin-top:8px"><button class="btn pri" id="rNav">Navegar</button>${r.source==='plan'?'<button class="btn" id="rEdit">Editar</button>':''}<button class="btn" id="rGpx">Enviar a otra app (GPX)</button><button class="btn" id="rKml">KML</button><button class="btn" id="rShare">Copiar código</button>${S.live.code?'<button class="btn" id="rGroup">Enviar al grupo</button>':''}<button class="btn danger" id="rDel">Borrar</button></div>
     ${statsHtml(r)}${profileHtml(r)}${stagesHtml(r)}${tramosHtml(r)}`; }
@@ -555,15 +573,16 @@ document.querySelector('.pane[data-p=rutas]').addEventListener('click', async e=
   if (t.dataset.zone!=null) return goZone(+t.dataset.zone);
   if (t.dataset.trip) return openTrip(t.dataset.trip);
   if (id==='rSuggest') return suggest();
-  if (id==='rMore') return setSheet($('#sheet').classList.contains('peek')?'':'peek');
+  if (id==='rLoadZ') return loadZone();
+  if (id==='rMore'){ setSheet($('#sheet').classList.contains('peek')?'':'peek'); return renderRutas(); }
   if (id==='rSlope') return calcSlope(r);
   if (id==='rGroup') return liveSend({k:'route', name:r.name, code:routeCode(r)});
   if (id==='rUndo'){ draft.wps.pop(); replan(); }
   if (id==='rRev'){ draft.wps.reverse(); replan(); }
   if (id==='rLoop' && draft.wps.length>1){ draft.wps.push({...draft.wps[0], stage:false}); replan(); }
   if (id==='rCancel'){ draft=null; setSheet(''); drawRoute(activeRoute()); renderRutas(); }
-  if (id==='rSave'){ if (draft.geom.length<2) return toast('Añade al menos dos puntos');
-    draft.name = $('#rName').value.trim() || 'Ruta '+(S.routes.length+1);
+  if (id==='rSave'){ if (draft.geom.length<2) return toast('Añade al menos dos puntos', 2500, true);
+    draft.name = (draft.name||'').trim() || 'Ruta '+(S.routes.length+1);
     const i=S.routes.findIndex(x=>x.id===draft.id); const clean={...draft}; if (i>=0) S.routes[i]=clean; else S.routes.unshift(clean);
     S.active=draft.id; draft=null; save(); setSheet(''); drawRoute(activeRoute()); renderRutas(); toast('Ruta guardada'); calcSlope(activeRoute(), true); }
   if (id==='rBack'){ S.active=null; save(); drawRoute(null); renderRutas(); }
@@ -809,7 +828,7 @@ ap.addEventListener('click', async e=>{ const t=e.target.closest('button'); if (
   if (t.id==='oClear'){ try { await caches.delete('r4x4-tiles'); } catch {} S.offlineTiles=0; save(); renderAjustes(); toast('Mapas borrados'); }
   if (t.id==='bkOut') copyText('R4X4BK:'+btoa(unescape(encodeURIComponent(JSON.stringify({...S, routes:S.routes.map(r=>({...r}))})))));
   if (t.id==='bkIn'){ const x=await modal('<h3>Restaurar copia</h3><p><small>Sustituye todo lo guardado en este dispositivo.</small></p><textarea id="bk"></textarea>', [['Cancelar',null],['Restaurar',1,'pri']]);
-    if (x) try { S=JSON.parse(decodeURIComponent(escape(atob(x.f.bk.trim().replace(/^R4X4BK:/,''))))); save(); location.reload(); } catch { toast('La copia no es válida'); } } });
+    if (x) try { S=JSON.parse(decodeURIComponent(escape(atob(x.f.bk.trim().replace(/^R4X4BK:/,''))))); saveNow(); location.reload(); } catch { toast('La copia no es válida'); } } });
 ap.addEventListener('change', e=>{ const t=e.target, st=S.settings;
   if (t.id==='sTracks'){ st.preferTracks=t.checked; save(); refreshActive(); }
   if (t.id==='sDrive'){ st.drive=t.checked; save(); document.body.classList.toggle('drive', st.drive); }

@@ -153,3 +153,8 @@ body.drive .hudalert{font-size:20px;padding:10px 12px}
 body.drive .hudbtns button{min-height:58px;font-size:17px}
 body.drive.nav #fabs{top:auto;bottom:calc(var(--tabs) + 90px)}
 #hud .hudbtns{flex-wrap:wrap}
+
+body.plan #legend,body.plan #fabs,body.plan #preview,body.plan #toast{display:none!important}
+body.plan #sheet.peek{max-height:30vh}
+body.plan .peekbar{padding-bottom:4px;margin-bottom:0;border:0}
+body.plan #grip{height:16px}
