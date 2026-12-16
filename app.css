@@ -136,3 +136,20 @@ body.nav #legend{display:none}
 .layers input{width:20px;height:20px;min-height:0;flex:none}
 .prog{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:6px 0}.prog i{display:block;height:100%;background:var(--acc);width:0}
 .list .it{flex-wrap:wrap}.list .it>.grow{flex:1 1 210px}
+
+#sheet.peek{height:auto;max-height:42vh}
+#sheet.peek #panes{overflow:hidden}
+.peekbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:2px 0 10px;border-bottom:1px solid var(--line);margin-bottom:6px;position:sticky;top:0;background:var(--bg);z-index:2}
+.peekbar .grow{flex:1 1 140px}
+#sheet.peek .peekbar~*{display:none}
+@media(min-width:1000px){#sheet.peek{max-height:none}#sheet.peek #panes{overflow:auto}#sheet.peek .peekbar~*{display:revert}}
+.mate.sos{background:#e03131}.mate.old{opacity:.6}
+.photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.photos img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+body.drive.nav #fabLoad,body.drive.nav #fabLayers{display:none}
+body.drive #hud{right:8px;max-width:none}
+body.drive .hudrow b{font-size:clamp(20px,6.6vw,30px)}
+body.drive .hudseg{font-size:18px}
+body.drive .hudalert{font-size:20px;padding:10px 12px}
+body.drive .hudbtns button{min-height:58px;font-size:17px}
+body.drive.nav #fabs{top:auto;bottom:calc(var(--tabs) + 90px)}
+#hud .hudbtns{flex-wrap:wrap}

@@ -1,11 +1,17 @@
 /* Rutas 4x4 — funcionamiento sin conexión */
-const SHELL = 'r4x4-shell-v2';
-const FILES = ['./', 'index.html', 'app.js', 'app.css', 'vendor/leaflet.js', 'vendor/leaflet.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const SHELL = 'r4x4-shell-v3';
+const FILES = ['./', 'index.html', 'app.js', 'app.css', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/mqtt.min.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 const TILE_HOSTS = /(\.tile\.opentopomap\.org|tile\.openstreetmap\.org|www\.ign\.es)$/;
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
+  if (e.request.method === 'POST' && u.pathname.endsWith('/share')) {
+    e.respondWith((async () => { const f = await e.request.formData(); const c = await caches.open('r4x4-share');
+      for (const file of f.getAll('file')) if (file && file.name) await c.put('https://rutas4x4.local/share/' + encodeURIComponent(file.name), new Response(file));
+      return Response.redirect('./?shared=1', 303); })());
+    return;
+  }
   if (e.request.method !== 'GET') return;
   if (TILE_HOSTS.test(u.hostname)) {
     e.respondWith(caches.open('r4x4-tiles').then(c => c.match(e.request.url)).then(r => r || fetch(e.request)));

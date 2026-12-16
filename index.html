@@ -19,6 +19,7 @@
 <header id="top">
   <b class="brand">Rutas 4x4</b>
   <span id="netChip" class="chip">En línea</span>
+  <span id="grpChip" class="chip" hidden></span>
   <span id="legalChip" class="chip"></span>
 </header>
 
@@ -45,7 +46,7 @@
   </div>
   <div id="hSeg" class="hudseg"></div>
   <div id="hAlert" class="hudalert" hidden></div>
-  <div class="hudbtns"><button id="hFollow" class="on">Seguir</button><button id="hSim">Simular</button><button id="hStop" class="danger">Terminar</button></div>
+  <div class="hudbtns"><button id="hFollow" class="on">Seguir</button><button id="hVoice">Voz</button><button id="hSim">Simular</button><button id="hSos" class="danger">SOS</button><button id="hStop" class="danger">Terminar</button></div>
 </div>
 
 <div id="preview" hidden>
@@ -77,6 +78,7 @@
 <div id="toast" hidden></div>
 
 <script src="vendor/leaflet.js"></script>
+<script src="vendor/mqtt.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
