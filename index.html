@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Rutas 4x4</title>
+<meta name="claude:search" content="App de mapa y GPS para planificar y seguir rutas 4x4 por pistas de España y Portugal. Colorea cada tramo por dificultad (verde, naranja, rojo, negro), marca caminos con prohibición de vehículos y espacios protegidos, muestra campings, refugios, agua y gasolineras, y guarda revisiones del vehículo. Funciona sin conexión con mapas descargados e importa y exporta GPX y KML.">
+<meta name="theme-color" content="#2a211b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top">
+  <b class="brand">Rutas 4x4</b>
+  <span id="netChip" class="chip">En línea</span>
+  <span id="legalChip" class="chip"></span>
+</header>
+
+<div id="map" aria-label="Mapa"></div>
+
+<div id="fabs">
+  <button id="fabLoad" class="fab wide" title="Cargar pistas, normativa y puntos de esta zona">Cargar zona</button>
+  <button id="fabLayers" class="fab" title="Capas del mapa" aria-label="Capas">
+    <svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5zM2 13l10 5 10-5M2 17l10 5 10-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+  <button id="fabGps" class="fab" title="Navegar / mi posición" aria-label="GPS">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+</div>
+
+<div id="legend">
+  <span><i style="background:#2f9e44"></i>Fácil</span><span><i style="background:#f08c00"></i>Media</span><span><i style="background:#e03131"></i>Difícil</span><span><i style="background:#111"></i>Muy difícil</span><span><i class="ban"></i>Prohibido</span><span><i class="unk"></i>Sin datos</span>
+</div>
+
+<div id="hud" hidden>
+  <div class="hudrow">
+    <div><small>Velocidad</small><b id="hSpd">–</b></div>
+    <div><small>Altitud</small><b id="hAlt">–</b></div>
+    <div><small>Recorrido</small><b id="hDone">0 km</b></div>
+    <div><small>Quedan</small><b id="hLeft">–</b></div>
+  </div>
+  <div id="hSeg" class="hudseg"></div>
+  <div id="hAlert" class="hudalert" hidden></div>
+  <div class="hudbtns"><button id="hFollow" class="on">Seguir</button><button id="hSim">Simular</button><button id="hStop" class="danger">Terminar</button></div>
+</div>
+
+<div id="preview" hidden>
+  <b>Estás en la vista previa.</b> Aquí el navegador bloquea el mapa de fondo, el GPS y la descarga de datos. Para usarla de verdad instala la app completa (pestaña Ajustes). Mientras, puedes probarla con la <button id="pvDemo" class="link">zona de demostración</button>.
+  <button id="pvClose" class="x" aria-label="Cerrar">×</button>
+</div>
+
+<section id="sheet" class="closed">
+  <div id="grip"></div>
+  <div id="panes">
+    <div class="pane" data-p="rutas"></div>
+    <div class="pane" data-p="vehiculo"></div>
+    <div class="pane" data-p="avisos"></div>
+    <div class="pane" data-p="grupo"></div>
+    <div class="pane" data-p="ajustes"></div>
+  </div>
+</section>
+
+<nav id="tabs">
+  <button data-t="mapa" class="on">Mapa</button>
+  <button data-t="rutas">Rutas</button>
+  <button data-t="vehiculo">Vehículo</button>
+  <button data-t="avisos">Avisos</button>
+  <button data-t="grupo">Grupo</button>
+  <button data-t="ajustes">Ajustes</button>
+</nav>
+
+<div id="modal" hidden><div class="box"><div id="mBody"></div><div class="mBtns" id="mBtns"></div></div></div>
+<div id="toast" hidden></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
