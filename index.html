@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="app.css?v=9">
+<link rel="stylesheet" href="app.css?v=11">
 </head>
 <body>
 <header id="top">
@@ -38,15 +38,18 @@
 </div>
 
 <div id="hud" hidden>
+  <div id="hTurn" class="turn"><svg id="hArrow" viewBox="0 0 24 24"></svg><div><b id="hTDist">–</b><span id="hTTxt"></span></div></div>
+  <div id="hAlert" class="hudalert" hidden></div>
+</div>
+<div id="hudB" hidden>
   <div class="hudrow">
     <div><small>Velocidad</small><b id="hSpd">–</b></div>
-    <div><small>Altitud</small><b id="hAlt">–</b></div>
-    <div><small>Recorrido</small><b id="hDone">0 km</b></div>
     <div><small>Quedan</small><b id="hLeft">–</b></div>
+    <div><small>Llegada</small><b id="hEta">–</b></div>
+    <div><small>Recorrido</small><b id="hDone">0 km</b></div>
   </div>
   <div id="hSeg" class="hudseg"></div>
-  <div id="hAlert" class="hudalert" hidden></div>
-  <div class="hudbtns"><button id="hFollow" class="on">Seguir</button><button id="hVoice">Voz</button><button id="hSim">Simular</button><button id="hSos" class="danger">SOS</button><button id="hStop" class="danger">Terminar</button></div>
+  <div class="hudbtns"><button id="hFollow" class="on">Seguir</button><button id="hHead">Rumbo</button><button id="hVoice">Voz</button><button id="hSim">Simular</button><button id="hSos" class="danger">SOS</button><button id="hStop" class="danger">Terminar</button></div>
 </div>
 
 <div id="preview" hidden>
@@ -78,7 +81,8 @@
 <div id="toast" hidden></div>
 
 <script src="vendor/leaflet.js"></script>
+<script src="vendor/leaflet-rotate.js"></script>
 <script src="vendor/mqtt.min.js"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
