@@ -965,7 +965,7 @@ async function regionInfo(){ const box=$('#rgn'); if (!box) return; const c=map.
   <p><small>No existe un servicio público común con los cortes de pistas de todas las comunidades, así que esto busca los avisos oficiales de la tuya.</small></p>`; }
 function fireMeteo(d, i){ const T=d.temperature_2m_max[i], H=d.relative_humidity_2m_min?.[i], W=d.wind_speed_10m_max[i]; let dry=0;
   for (let k=i-1;k>=0 && (d.precipitation_sum[k]||0)<1;k--) dry++;
-  const sc=(T>=35?3:T>=30?2:T>=25?1:0)+(H==null?0:H<=15?3:H<=25?2:H<=35?1:0)+(W>=40?2:W>=25?1:0)+(dry>=10?2:dry>=5?1:0);
+  const sc=(T>=35?3:T>=30?2:T>=25?1:0)+(H==null?0:H<=15?3:H<=25?2:H<=35?1:0)+(W>=40?2:W>=25?1:0)+(T<20?0:dry>=10?2:dry>=5?1:0);
   const L=sc<=1?['Bajo','okbox']:sc<=3?['Moderado','warnbox']:sc<=5?['Alto','firebox']:sc<=7?['Muy alto','firebox']:['Extremo','firebox'];
   return {lv:L[0], cls:L[1], txt:`Máx. ${Math.round(T)} °C${H!=null?', humedad mínima '+Math.round(H)+' %':''}, viento ${Math.round(W)} km/h, ${dry} días sin llover.`}; }
 
