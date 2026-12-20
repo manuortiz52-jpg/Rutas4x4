@@ -345,7 +345,8 @@ L.control.zoom({position:'bottomright'}).addTo(map);
 L.control.scale({imperial:false, position:'bottomleft'}).addTo(map);
 let baseLayer, tilesOk=0, tilesErr=0, isPreview=false;
 function setBase(k){ if (!BASES[k]) k='topo'; if (baseLayer) map.removeLayer(baseLayer); const b=BASES[k];
-  baseLayer = L.tileLayer(b.u, {subdomains:b.s||'abc', maxZoom:19, maxNativeZoom:b.max, attribution:b.a, crossOrigin:false}).addTo(map);
+  const offZ = !navigator.onLine && (S.offAreas||[]).filter(a=>a.layer===k).reduce((m,a)=>Math.max(m,a.z),0);
+  baseLayer = L.tileLayer(b.u, {subdomains:b.s||'abc', maxZoom:19, maxNativeZoom:offZ?Math.min(b.max,offZ):b.max, attribution:b.a, crossOrigin:false}).addTo(map);
   baseLayer.on('tileload', ()=>tilesOk++); baseLayer.on('tileerror', ()=>{ tilesErr++; checkPreview(); });
   S.settings.base=k; save(); }
 function checkPreview(){ if (!isPreview && tilesErr>=4 && tilesOk===0){ isPreview=true; if (!sessionStorageGet('pvClosed')) $('#preview').hidden=false; } }
@@ -434,23 +435,27 @@ async function loadZone(){
   if (dLa*dLo > 0.3) { toast('Acerca un poco el mapa: la zona es demasiado grande (máx. unos 40 × 40 km).', 4500, true); return; }
   const bb = [b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(4)).join(',');
   const btn=$('#fabLoad'); btn.disabled=true; btn.textContent='Cargando…';
-  let data=null, err='';
-  for (let round=0; round<3 && !data; round++){
-    if (round){ btn.textContent='Reintentando…'; await new Promise(r=>setTimeout(r, 4000*round)); }
-    for (const u of OVERPASS){ try { const r=await fetch(u, {method:'POST', body:'data='+encodeURIComponent(zoneQuery(bb)), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
-        const txt=await r.text(); if (!r.ok) { err='servidor ocupado ('+r.status+')'; continue; }
-        try { const j=JSON.parse(txt); if (j.remark && /error|timed out|runtime/i.test(j.remark) && !(j.elements||[]).length) { err=j.remark.slice(0,80); continue; } data=j; break; } catch { err='respuesta no válida del servidor'; } } catch(e){ err=e.message; } } }
+  const {data, err} = await fetchZone(bb, ()=>{ btn.textContent='Reintentando…'; });
   btn.disabled=false; btn.textContent='Cargar zona';
   if (!data){ isPreview = isPreview || !navigator.onLine || (window.self!==window.top && /fetch|Load failed|NetworkError/i.test(err));
     const r = await modal(`<h3>No se ha podido cargar la zona</h3><p>${navigator.onLine?'Los servidores de datos no responden o la conexión está bloqueada ('+esc(err)+').':'No hay conexión. Usa una zona que ya hayas descargado.'}</p><p>¿Quieres probar la app con la zona de demostración? Son datos inventados para ver cómo funciona.</p>`, [['Cerrar',null],['Cargar demostración',1,'pri']]);
     if (r) loadDemo(); return; }
   ingest(data); drawNet(); refreshActive();
-  const z = {v2:1, id:uid(), bbox:bb, date:today(), n:data.elements.length, name:'Zona '+(S.zones.length+1)};
-  const c = await cacheOpen('r4x4-data');
-  if (c) { try { await c.put('https://rutas4x4.local/zona/'+z.id, new Response(JSON.stringify(data), {headers:{'Content-Type':'application/json'}})); S.zones.push(z); save(); } catch {} }
+  const c = await storeZone(data, bb);
   const nw=data.elements.filter(e=>e.type==='way').length, np=data.elements.filter(e=>e.tags&&poiType(e.tags)).length;
   toast(`Zona cargada: ${nw} pistas y caminos, ${np} puntos de interés${c?'. Guardada para usar sin conexión.':''}`, 5000, true);
 }
+async function fetchZone(bb, onRetry){ let data=null, err='';
+  for (let round=0; round<3 && !data; round++){
+    if (round){ onRetry?.(round); await new Promise(r=>setTimeout(r, 4000*round)); }
+    for (const u of OVERPASS){ try { const r=await fetch(u, {method:'POST', body:'data='+encodeURIComponent(zoneQuery(bb)), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+        const txt=await r.text(); if (!r.ok) { err='servidor ocupado ('+r.status+')'; continue; }
+        try { const j=JSON.parse(txt); if (j.remark && /error|timed out|runtime/i.test(j.remark) && !(j.elements||[]).length) { err=j.remark.slice(0,80); continue; } data=j; break; } catch { err='respuesta no válida del servidor'; } } catch(e){ err=e.message; } } }
+  return {data, err}; }
+async function storeZone(data, bb){ const z = {v2:1, id:uid(), bbox:bb, date:today(), n:data.elements.length, name:'Zona '+(S.zones.length+1)};
+  const c = await cacheOpen('r4x4-data');
+  if (c) { try { await c.put('https://rutas4x4.local/zona/'+z.id, new Response(JSON.stringify(data), {headers:{'Content-Type':'application/json'}})); S.zones.push(z); save(); return z; } catch {} }
+  return null; }
 async function restoreZones(){ const c=await cacheOpen('r4x4-data'); if (!c) return; let n=0;
   for (const z of S.zones){ try { const r=await c.match('https://rutas4x4.local/zona/'+z.id); if (r){ ingest(await r.json()); n++; } } catch {} }
   if (n){ rebuild(); drawNet(); refreshActive(); if (S.zones.some(z=>!z.v2)) setTimeout(()=>toast('Vuelve a pulsar “Cargar zona” en tus zonas guardadas para aplicar la nueva normativa por comunidad.', 6000), 1500); } }
@@ -586,18 +591,18 @@ function renderRutas(){
     <div class="row"><button class="btn" id="rRev">Invertir</button><button class="btn" id="rLoop">Cerrar circular</button><button class="btn" id="rCancel">Cancelar</button></div>
     ${statsHtml(draft)}${profileHtml(draft)}${stagesHtml(draft)}${tramosHtml(draft)}`}`; }
   else if (r){ h += `<div class="row"><button class="btn sm" id="rBack">← Mis rutas</button></div><h2>${esc(r.name)}</h2><small>${esc(TYPES[r.type]||'')} · ${r.source==='gpx'?'Importada':r.source==='track'?'Grabada con GPS':'Planificada'} · ${esc(r.created)}</small>
-    <div class="row" style="margin-top:8px"><button class="btn pri" id="rNav">Navegar</button>${r.source==='plan'?'<button class="btn" id="rEdit">Editar</button>':''}<button class="btn" id="rGpx">Enviar a otra app (GPX)</button><button class="btn" id="rKml">KML</button><button class="btn" id="rShare">Copiar código</button>${S.live.code?'<button class="btn" id="rGroup">Enviar al grupo</button>':''}<button class="btn danger" id="rDel">Borrar</button></div>
+    <div class="row" style="margin-top:8px"><button class="btn pri" id="rNav">Navegar</button><button class="btn" id="rNavRev">Seguir al revés</button><button class="btn" id="rOff">Descargar mapa de la ruta</button>${r.source==='plan'?'<button class="btn" id="rEdit">Editar</button>':''}<button class="btn" id="rGpx">Enviar a otra app (GPX)</button><button class="btn" id="rKml">KML</button><button class="btn" id="rShare">Copiar código</button>${S.live.code?'<button class="btn" id="rGroup">Enviar al grupo</button>':''}<button class="btn danger" id="rDel">Borrar</button></div>
     ${statsHtml(r)}${profileHtml(r)}${stagesHtml(r)}${tramosHtml(r)}`; }
   else { h += `<h2>Rutas</h2><div class="row"><button class="btn pri" id="rNew">Nueva ruta</button><label class="btn" style="display:grid;place-items:center">Importar GPX o KML<input type="file" id="rFile" accept=".gpx,.kml,.xml,application/gpx+xml,application/vnd.google-earth.kml+xml" hidden></label><button class="btn" id="rPaste">Pegar código</button><button class="btn" id="rSuggest">Sugerir circular</button></div>
     <div class="list card">${S.routes.length?S.routes.map(x=>{ const s=x.stats||{total:0,lv:[0,0,0,0]}; const T=s.total||1;
-      return `<div class="it"><div class="grow"><b>${esc(x.name)}</b><br><small>${esc(TYPES[x.type]||'')} · ${fmtKm(s.total)}</small><div class="bar" style="height:7px">${LV.map((l,i)=>s.lv[i]?`<i style="width:${s.lv[i]/T*100}%;background:${l.c}"></i>`:'').join('')}</div></div><button class="btn sm" data-open="${esc(x.id)}">Abrir</button></div>`; }).join('')
+      return `<div class="it"><div class="grow"><b>${esc(x.name)}</b><br><small>${esc(TYPES[x.type]||'')} · ${fmtKm(s.total)}</small><div class="bar" style="height:7px">${LV.map((l,i)=>s.lv[i]?`<i style="width:${s.lv[i]/T*100}%;background:${l.c}"></i>`:'').join('')}</div></div><button class="btn sm" data-ropen="${esc(x.id)}">Abrir</button></div>`; }).join('')
       :'<p>Aún no tienes rutas. Carga una zona en el mapa y crea una nueva, o importa un GPX de Wikiloc, OsmAnd o tu Garmin.</p>'}</div>
     ${tripsHtml()}${zonesHtml()}${appsHtml()}`; }
   p.innerHTML = h;
 }
 document.querySelector('.pane[data-p=rutas]').addEventListener('click', async e=>{
   const t=e.target.closest('button'); if (!t) return; const id=t.id; const r=activeRoute();
-  if (t.dataset.open){ S.active=t.dataset.open; save(); const x=activeRoute(); drawRoute(x); if (x.geom.length) map.fitBounds(L.latLngBounds(x.geom),{padding:[30,30]}); renderRutas(); return; }
+  if (t.dataset.ropen){ S.active=t.dataset.ropen; save(); const x=activeRoute(); drawRoute(x); if (x.geom.length) map.fitBounds(L.latLngBounds(x.geom),{padding:[30,30]}); renderRutas(); return; }
   if (t.dataset.zoomseg!=null){ const x=r.segs[+t.dataset.zoomseg]; map.fitBounds(L.latLngBounds(r.geom.slice(x.i0,x.i1+1)),{padding:[60,60], maxZoom:16}); if (innerWidth<1000) setSheet('closed'); return; }
   if (t.dataset.k){ draft.type=t.dataset.k; renderRutas(); drawRoute(draft); return; }
   if (id==='rNew') newRoute();
@@ -624,6 +629,8 @@ document.querySelector('.pane[data-p=rutas]').addEventListener('click', async e=
   if (id==='rShare') copyText(routeCode(r));
   if (id==='rPaste'){ const x=await modal('<h3>Pegar código de ruta</h3><textarea id="code" placeholder="R4X4:…"></textarea>', [['Cancelar',null],['Añadir',1,'pri']]); if (x) importCode(x.f.code); }
   if (id==='rNav') startNav(r);
+  if (id==='rNavRev') startNav(reversedRoute(r));
+  if (id==='rOff') offRoute(r);
 });
 document.querySelector('.pane[data-p=rutas]').addEventListener('input', e=>{ if (e.target.id==='rName' && draft) draft.name=e.target.value; });
 document.querySelector('.pane[data-p=rutas]').addEventListener('change', async e=>{ if (e.target.id==='rFile'){ for (const f of e.target.files) importText(await f.text(), f.name); e.target.value=''; } });
@@ -649,15 +656,21 @@ function computeTurns(r){ const g=r.geom, c=NV.c, out=[]; if (g.length<3) return
     out.push({i, m, dir, txt, name:nm}); }
   out.push({i:g.length-1, m:c.at(-1), dir:'end', txt:'Llegada al destino', name:''});
   return out; }
-async function startNav(r){
-  NV.route=r||null; NV.c=r?cum(r.geom):null; NV.idx=0; NV.track=[]; NV.done=0; NV.lastAlert=''; NV.lastSeg=null; NV.t0=Date.now(); NV.on=true;
-  NV.turns=r?computeTurns(r):[]; NV.tSaid={}; NV.arrived=false; NV.off=0; NV.follow=true; $('#hFollow').classList.add('on');
+function setNavRoute(r){ NV.route=r||null; NV.c=r?cum(r.geom):null; NV.idx=0; NV.lastSeg=null; NV.lastAlert='';
+  NV.turns=r?computeTurns(r):[]; NV.tSaid={}; NV.arrived=false; NV.off=0; $('#hTurn').hidden=!r; NV.doneLine?.setLatLngs([]); if (r) drawRoute(r); }
+async function startNav(r, resume){
+  NV.track=resume?.g||[]; NV.tT=resume?.tT||[]; NV.tE=resume?.tE||[]; NV.done=resume?.done||0; NV.t0=resume?.t0||Date.now(); NV.last=null; NV.paused=false; NV.back=false; NV.on=true;
+  setNavRoute(r); NV.follow=true; $('#hFollow').classList.add('on'); proxReset(); recUi();
   document.body.classList.add('nav'); document.body.classList.toggle('night', (h=>h>=20||h<7)(new Date().getHours()));
   $('#hud').hidden=false; $('#hudB').hidden=false; setSheet('closed'); setTimeout(()=>map.invalidateSize(),50); $('#fabGps').classList.add('on'); $('#hTurn').hidden=!r;
+  $('#hDone').textContent=fmtKm(NV.done); NV.lastRaw=null;
+  NV.recLine=L.polyline(NV.track.slice(), {color:'#d6336c', weight:4, opacity:.85, interactive:false}).addTo(meLayer);
   NV.doneLine=L.polyline([], {color:'#8a8f98', weight:8, opacity:.85}).addTo(meLayer);
   NV.backLine=L.polyline([], {color:'#1f63d6', weight:4, dashArray:'4 8'}).addTo(meLayer);
   NV.detour=L.polyline([], {color:'#1f63d6', weight:7, opacity:.8}).addTo(meLayer);
-  if (r){ drawRoute(r); map.fitBounds(L.latLngBounds(r.geom),{padding:[40,40]}); }
+  if (r && !resume) map.fitBounds(L.latLngBounds(r.geom),{padding:[40,40]});
+  else if (NV.track.length) map.setView(NV.track.at(-1), 16);
+  speak(r ? 'Navegación iniciada' : 'Grabando el recorrido'); recSave(true);
   try { NV.lock = await navigator.wakeLock?.request('screen'); } catch {}
   if (!navigator.geolocation){ gpsFail(); return; }
   NV.watch = navigator.geolocation.watchPosition(onPos, err=>{ if (err.code===1) gpsFail(); else hudAlert('Buscando señal GPS…','b'); }, {enableHighAccuracy:true, maximumAge:1000, timeout:25000});
@@ -665,12 +678,14 @@ async function startNav(r){
 function gpsFail(){ hudSeg(isPreview || window.self!==window.top ? 'El GPS está bloqueado en la vista previa. Pulsa “Simular” para probar o instala la app.' : 'Permite el acceso a la ubicación en el navegador para usar el GPS.'); }
 function stopNav(){ if (NV.watch!=null) navigator.geolocation.clearWatch(NV.watch); clearInterval(NV.sim); NV.sim=null; NV.watch=null; NV.on=false;
   try { NV.lock?.release(); } catch {} document.body.classList.remove('nav','night'); $('#hud').hidden=true; $('#hudB').hidden=true; setTimeout(()=>map.invalidateSize(),50); $('#fabGps').classList.remove('on'); $('#hSim').classList.remove('on');
-  for (const k of ['doneLine','backLine','detour']) { NV[k]?.remove(); NV[k]=null; }
-  if (map.setBearing) map.setBearing(0);
-  if (NV.track.length>3 && NV.done>200) saveTripDialog(NV.track.slice(), NV.done, (Date.now()-NV.t0)/36e5, NV.route); }
+  for (const k of ['doneLine','backLine','detour','recLine']) { NV[k]?.remove(); NV[k]=null; }
+  $('#hProx').hidden=true; if (map.setBearing) map.setBearing(0); if (NV.back) drawRoute(activeRoute());
+  const rec={g:NV.track.slice(), tT:NV.tT.slice(), tE:NV.tE.slice(), t0:NV.t0};
+  recClear();
+  if (NV.track.length>3 && NV.done>200) saveTripDialog(rec.g, NV.done, (Date.now()-NV.t0)/36e5, NV.back?null:NV.route, rec); }
 function hudSeg(t){ $('#hSeg').innerHTML=t; document.documentElement.style.setProperty('--hb', ($('#hudB').offsetHeight||200)+'px'); }
 function hudAlert(t, cls=''){ const a=$('#hAlert'); if (!t){ a.hidden=true; NV.lastAlert=''; return; } a.hidden=false; a.className='hudalert '+cls; a.textContent=t;
-  const k=t.replace(/\d+/g,'#'); if (k!==NV.lastAlert){ NV.lastAlert=k; try { navigator.vibrate?.([200,100,200]); } catch {} speak(t); } }
+  const k=t.replace(/\d+/g,'#'); if (k!==NV.lastAlert){ NV.lastAlert=k; buzz(/prohibici/.test(t)?'ban':cls==='b'?'info':'warn'); speak(t); } }
 const fmtD = m => m>=1000 ? (m/1000).toFixed(m>=10000?0:1)+' km' : (m>=100?Math.round(m/50)*50:Math.round(m/10)*10)+' m';
 function camera(p, spd){
   const b = S.settings.headUp ? -NV.head : 0; if (map.setBearing && Math.abs(((map.getBearing()-b+540)%360)-180)>2) map.setBearing(b);
@@ -678,7 +693,7 @@ function camera(p, spd){
   const mpp = 40075016*Math.cos(p[0]*rad)/2**(z+8); const H=map.getSize().y, top=($('#hud').offsetHeight||0)+8, bot=H-($('#hudB').offsetHeight||0);
   const px = (bot-0.3*(bot-top)) - H/2; const ahead=px*mpp; const h=(S.settings.headUp?NV.head:0)*rad;
   map.setView([p[0]+ahead*Math.cos(h)/111320, p[1]+ahead*Math.sin(h)/(111320*Math.cos(p[0]*rad))], z, {animate:true}); }
-function onPos(pos){
+function onPos(pos){ NV.lastRaw=pos;
   const p=[pos.coords.latitude, pos.coords.longitude], spd=pos.coords.speed;
   if (pos.coords.heading!=null && !isNaN(pos.coords.heading) && spd>1) NV.head=pos.coords.heading;
   else if (NV.last && dist(NV.last,p)>8) NV.head=brg(NV.last,p);
@@ -687,7 +702,11 @@ function onPos(pos){
   NV.mk.setLatLng(p); NV.acc.setLatLng(p).setRadius(pos.coords.accuracy||20);
   const ar=NV.mk.getElement()?.firstChild; if (ar) ar.style.transform=`rotate(${NV.head+(map.getBearing?map.getBearing():0)}deg)`;
   if (NV.follow) camera(p, spd);
-  if (NV.last){ const d=dist(NV.last,p); if (d>4){ NV.done+=d; NV.track.push(p); NV.last=p; } } else { NV.last=p; NV.track.push(p); }
+  const ele = pos.coords.altitude!=null ? Math.round(pos.coords.altitude) : null;
+  const addPt=()=>{ NV.track.push(p); NV.tT.push(Math.round((Date.now()-NV.t0)/1000)); NV.tE.push(ele); NV.recLine?.addLatLng(p); recSave(); };
+  if (NV.paused) NV.last=p;
+  else if (NV.last){ const d=dist(NV.last,p); if (d>4){ NV.done+=d; addPt(); NV.last=p; } } else { NV.last=p; addPt(); }
+  proxCheck(p, spd, NV.head);
   $('#hSpd').textContent = spd!=null ? Math.round(spd*3.6)+' km/h' : '–';
   $('#hDone').textContent = fmtKm(NV.done);
   const alt = pos.coords.altitude!=null ? Math.round(pos.coords.altitude)+' m' : '';
@@ -876,33 +895,24 @@ function tileList(b, z0, z1){ const out=[]; for (let z=z0; z<=z1; z++){ const n=
   const y=la=>Math.floor((1-Math.log(Math.tan(la*rad)+1/Math.cos(la*rad))/Math.PI)/2*n);
   for (let x=x0;x<=x1;x++) for (let yy=y(b.getNorth()); yy<=y(b.getSouth()); yy++) out.push([z,x,yy]); } return out; }
 function tileUrl(k,[z,x,y]){ const b=BASES[k]; const s=(b.s||'abc'); return b.u.replace('{s}', s[Math.abs(x+y)%s.length]).replace('{z}',z).replace('{x}',x).replace('{y}',y); }
-let dlStop=false;
-async function downloadTiles(){ const k=$('#oLayer').value, z1=+$('#oZoom').value, b=BASES[k]; const z0=Math.max(8, Math.min(map.getZoom(), z1)-4);
-  const list=tileList(map.getBounds(), z0, Math.min(z1, b.offMax));
-  if (list.length>6000) return toast(`Son ${list.length} teselas: acerca el mapa o baja el detalle (máx. 6000 por descarga).`, 5000);
-  const c=await cacheOpen('r4x4-tiles'); if (!c) return toast('Este navegador no permite guardar mapas aquí. Usa la app instalada.', 5000);
-  dlStop=false; const pr=$('#oProg i'), lab=$('#oLab'); let done=0, fail=0;
-  const work=async()=>{ while(list.length && !dlStop){ const t=list.shift(), u=tileUrl(k,t);
-      try { if (!(await c.match(u))){ const r=await fetch(u,{mode:'no-cors'}); await c.put(u,r); } } catch { fail++; }
-      done++; pr.style.width=(done/(done+list.length)*100)+'%'; lab.textContent=`${done} teselas${fail?' · '+fail+' fallidas':''}`; } };
-  await Promise.all([work(),work(),work(),work()]);
-  S.offlineTiles=(S.offlineTiles||0)+done-fail; save(); toast(dlStop?'Descarga detenida':'Mapa guardado para usar sin conexión'); renderAjustes(); }
-function renderAjustes(){ setTimeout(swStatus,0); const st=S.settings;
+function renderAjustes(){ setTimeout(swStatus,0); setTimeout(offQuota,0); const st=S.settings;
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   document.querySelector('.pane[data-p=ajustes]').innerHTML = `<h2>Ajustes</h2>
   <h3>Caminos con prohibición</h3><div class="seg" id="sLegal"><button data-v="avisar" class="${st.legal==='avisar'?'on':''}">Avisar</button><button data-v="evitar" class="${st.legal==='evitar'?'on':''}">Evitar al planificar</button></div>
   <h3>Dificultad máxima para planificar</h3><div class="seg" id="sMax">${LV.map((l,i)=>`<button data-v="${i}" class="${st.maxLv===i?'on':''}">${l.n}</button>`).join('')}</div>
   <label class="chk"><input type="checkbox" id="sTracks" ${st.preferTracks?'checked':''}>Preferir pistas antes que asfalto</label>
-  <h3>Navegación</h3><label class="chk"><input type="checkbox" id="sDrive" ${st.drive?'checked':''}>Modo conducción: botones grandes y pantalla siempre encendida</label><label class="chk"><input type="checkbox" id="sVoice" ${st.voice?'checked':''}>Avisos por voz (vadeos, tramos difíciles, prohibidos, fuera de ruta)</label>
+  <h3>Navegación</h3><label class="chk"><input type="checkbox" id="sDrive" ${st.drive?'checked':''}>Modo conducción: botones grandes y pantalla siempre encendida</label>
+  <h3>Avisos mientras conduces</h3>
+  <label class="chk"><input type="checkbox" id="sVoice" ${st.voice?'checked':''}>Avisos por voz</label>
+  <label class="chk"><input type="checkbox" id="sVib" ${st.vibrate!==false?'checked':''}>Vibración (en iPhone el navegador no deja vibrar: solo suena la voz)</label>
+  <label class="chk"><input type="checkbox" id="sProx" ${st.prox!==false?'checked':''}>Avisarme al acercarme a caminos prohibidos, barreras y espacios protegidos, aunque no siga ninguna ruta</label>
+  <div class="row"><button class="btn" id="sTest">Probar aviso</button></div>
   <h3>Puntos de interés en el mapa</h3><div class="card">${Object.entries(PT).filter(([k])=>k!=='mio').map(([k,p])=>`<label class="chk"><input type="checkbox" data-poi="${k}" ${st.poi[k]?'checked':''}><span class="poi" style="background:${p.c};display:inline-block">${p.l}</span>${esc(p.n)}</label>`).join('')}<small>Mantén pulsado el mapa (o clic derecho) para añadir un punto propio.</small></div>
   <h3>Mapas sin conexión</h3>
   <p id="swSt"><small>Comprobando el modo sin conexión…</small></p>
-  <p>Encuadra la zona en el mapa y descárgala. Las pistas, la normativa y los puntos de cada zona que cargas también se guardan.</p>
-  <label class="f"><span>Mapa a descargar</span><select id="oLayer">${Object.entries(BASES).filter(([,b])=>b.off).map(([k,b])=>`<option value="${k}" ${k==='mtn'?'selected':''}>${esc(b.n)}</option>`).join('')}</select></label>
-  <label class="f"><span>Detalle máximo</span><select id="oZoom"><option value="14">Medio (zoom 14)</option><option value="15" selected>Alto (zoom 15)</option><option value="16">Muy alto (zoom 16)</option></select></label>
-  <div class="row"><button class="btn pri" id="oGo">Descargar zona visible</button><button class="btn" id="oStop">Parar</button><button class="btn danger" id="oClear">Borrar mapas guardados</button></div>
-  <div class="prog" id="oProg"><i></i></div><small id="oLab">${S.offlineTiles?S.offlineTiles+' teselas guardadas':'Nada descargado todavía'} · ${S.zones.length} zonas de datos guardadas</small>
-  <p><small>OpenStreetMap y OpenTopoMap no permiten descargas masivas, por eso no aparecen aquí. Los mapas del IGN cubren España; en Portugal se guarda lo que hayas visto con conexión.</small></p>
+  <div class="row"><button class="btn pri" id="oGo">Descargar una zona</button>${S.offAreas.length||S.offlineTiles?'<button class="btn danger" id="oClear">Borrar todos los mapas</button>':''}</div>
+  ${offListHtml()}
+  <small id="oQuota"></small>
   <h3>Instalar la app en el móvil</h3>
   <div class="card">${standalone?'<b>La app está instalada.</b> Funciona sin conexión con lo que hayas descargado.':`${isPreview?'<p><b>Ahora estás en la vista previa de Claude</b>, donde el GPS, el mapa de fondo y las descargas están bloqueados.</p>':''}<p>Abre la dirección donde esté publicada la app en Chrome (Android) o Safari (iPhone) y elige <b>Añadir a pantalla de inicio</b>. Desde ahí funciona como una app, con GPS y sin conexión.</p>`}</div>
   <h3>Copia de seguridad</h3><p><small>Rutas, vehículo y puntos se guardan en este dispositivo. Haz copia de vez en cuando.</small></p>
@@ -915,8 +925,13 @@ const ap=document.querySelector('.pane[data-p=ajustes]');
 ap.addEventListener('click', async e=>{ const t=e.target.closest('button'); if (!t) return; const st=S.settings;
   if (t.parentElement.id==='sLegal'){ st.legal=t.dataset.v; save(); renderAjustes(); updChips(); refreshActive(); }
   if (t.parentElement.id==='sMax'){ st.maxLv=+t.dataset.v; save(); renderAjustes(); refreshActive(); }
-  if (t.id==='oGo') downloadTiles(); if (t.id==='oStop') dlStop=true;
-  if (t.id==='oClear'){ try { await caches.delete('r4x4-tiles'); } catch {} S.offlineTiles=0; save(); renderAjustes(); toast('Mapas borrados'); }
+  if (t.id==='oGo') return offOpen();
+  if (t.id==='sTest'){ buzz('ban'); speak('Así suenan los avisos. A 150 metros, cruce con un camino prohibido a vehículos.', true); if (S.settings.vibrate!==false && !navigator.vibrate) toast('Este navegador no permite vibrar', 2500, true); return; }
+  if (t.id==='oClear'){ const ok=await modal('<p>¿Borrar todos los mapas descargados? Las pistas y la normativa de tus zonas se mantienen.</p>', [['Cancelar',null],['Borrar',1,'pri']]); if (!ok) return;
+    try { await caches.delete('r4x4-tiles'); } catch {} S.offlineTiles=0; S.offAreas=[]; save(); renderAjustes(); offDraw(); toast('Mapas borrados'); }
+  if (t.dataset.offgo) return offGo(t.dataset.offgo);
+  if (t.dataset.offup) return offUpdate(t.dataset.offup);
+  if (t.dataset.offdel) return offDelete(t.dataset.offdel);
   if (t.id==='bkOut') return backupOut();
   if (t.id==='bkIn') return backupIn(); });
 const blobToUrl = b => new Promise(r=>{ const fr=new FileReader(); fr.onload=()=>r(fr.result); fr.onerror=()=>r(null); fr.readAsDataURL(b); });
@@ -935,6 +950,8 @@ async function backupIn(){
 ap.addEventListener('change', e=>{ const t=e.target, st=S.settings;
   if (t.id==='sTracks'){ st.preferTracks=t.checked; save(); refreshActive(); }
   if (t.id==='sDrive'){ st.drive=t.checked; save(); document.body.classList.toggle('drive', st.drive); }
+  if (t.id==='sVib'){ st.vibrate=t.checked; save(); if (t.checked) buzz('info'); }
+  if (t.id==='sProx'){ st.prox=t.checked; save(); }
   if (t.id==='sVoice'){ st.voice=t.checked; save(); $('#hVoice').classList.toggle('on', st.voice); if (st.voice) speak('Avisos por voz activados'); }
   if (t.dataset.poi){ st.poi[t.dataset.poi]=t.checked?1:0; save(); drawPois(); } });
 
@@ -968,8 +985,8 @@ if (S.settings.drive === undefined) S.settings.drive = true;
 document.body.classList.toggle('drive', !!S.settings.drive);
 
 /* ---------- Voz ---------- */
-function speak(t){ if (!S.settings.voice || !t || !('speechSynthesis' in window)) return;
-  try { speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(t); u.lang='es-ES'; speechSynthesis.speak(u); } catch {} }
+function speak(t, urgent){ if (!S.settings.voice || !t || !('speechSynthesis' in window)) return;
+  try { if (urgent || !speechSynthesis.speaking) speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(t); u.lang='es-ES'; u.rate=urgent?1.05:1; speechSynthesis.speak(u); } catch {} }
 document.addEventListener('visibilitychange', async()=>{ if (NV.on && document.visibilityState==='visible') { try { NV.lock = await navigator.wakeLock?.request('screen'); } catch {} } });
 $('#hVoice').classList.toggle('on', !!S.settings.voice);
 $('#hVoice').onclick=()=>{ S.settings.voice=!S.settings.voice; save(); $('#hVoice').classList.toggle('on', S.settings.voice); if (S.settings.voice) speak('Avisos por voz activados'); };
@@ -1032,7 +1049,8 @@ const idb=(()=>{ let p; const open=()=>p||(p=new Promise((res,rej)=>{ const q=in
 async function shrink(file){ const img=await createImageBitmap(file); const k=Math.min(1,1280/Math.max(img.width,img.height));
   const cv=document.createElement('canvas'); cv.width=Math.round(img.width*k); cv.height=Math.round(img.height*k); cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
   return new Promise(r=>cv.toBlob(r,'image/jpeg',.8)); }
-async function saveTripDialog(track, done, h, route){
+async function saveTripDialog(track, done, h, route, rec){
+  const keep=simplify(track, 3); track=keep.map(i=>track[i]);
   const tmp={geom:track}; analyze(tmp,true); const st=tmp.stats; const km=Math.round(done/1000);
   const x=await modal(`<h3>Guardar salida en el diario</h3><p>${fmtKm(done)} en ${fmtH(h)}${st.fords?' · '+st.fords+' vadeos':''}.</p>
     <label class="f"><span>Nombre</span><input id="tn" value="${esc(route?.name||'Salida '+today())}"></label>
@@ -1040,7 +1058,7 @@ async function saveTripDialog(track, done, h, route){
     <label class="chk"><input type="checkbox" id="tkm" checked>Sumar ${km} km al cuentakilómetros del vehículo</label>
     <label class="chk"><input type="checkbox" id="troute" ${route?'':'checked'}>Guardar también el recorrido como ruta</label>`, [['Descartar',null],['Guardar',1,'pri']]);
   if (!x) return;
-  const trip={id:uid(), date:today(), name:x.f.tn||'Salida '+today(), notes:x.f.tnotes, m:done, h, lv:st.lv, asph:st.asph, fords:st.fords, ban:st.ban, g:encPoly(track), photos:[]};
+  const trip={id:uid(), date:today(), name:x.f.tn||'Salida '+today(), notes:x.f.tnotes, m:done, h, lv:st.lv, asph:st.asph, fords:st.fords, ban:st.ban, g:encPoly(track), photos:[], ...(rec?.t0?{t0:rec.t0, tT:keep.map(i=>rec.tT?.[i]??null), tE:keep.map(i=>rec.tE?.[i]??null)}:{})};
   S.trips.unshift(trip);
   if (x.f.tkm && km){ S.veh.km=String((+S.veh.km||0)+km); S.veh.log.unshift({n:'Salida: '+trip.name+' (+'+km+' km)', date:today(), km:S.veh.km}); }
   if (st.fords) S.veh.log.unshift({n:'Hubo '+st.fords+' vadeos: revisa que el aceite de diferenciales y reductora no esté lechoso', date:today(), km:S.veh.km});
@@ -1054,11 +1072,13 @@ async function openTrip(id){ const t=S.trips.find(x=>x.id===id); if (!t) return;
     <label class="f"><span>Notas</span><textarea id="trN">${esc(t.notes||'')}</textarea></label>
     <div class="photos" id="trImgs">${imgs.join('')}</div>
     <label class="btn" style="display:grid;place-items:center;margin-top:8px">Añadir fotos<input type="file" id="trPh" accept="image/*" multiple hidden></label>`,
-    [['Borrar','del','danger'],['Ver en el mapa','map'],['Guardar',1,'pri']]);
+    [['Borrar','del','danger'],['GPX','gpx'],['Ver en el mapa','map'],['Seguir al revés','rev'],['Seguir','nav'],['Guardar',1,'pri']]);
   curTrip=null; if (!x) return;
   if (x.v==='del'){ const ok=await modal(`<p>¿Borrar la salida <b>${esc(t.name)}</b> y sus fotos?</p>`, [['Cancelar',null],['Borrar',1,'pri']]);
     if (ok){ for (const p of t.photos) idb.del(p).catch(()=>{}); S.trips=S.trips.filter(z=>z.id!==t.id); save(); renderRutas(); } return; }
   t.notes=x.f.trN; save();
+  if (x.v==='gpx') return shareFile((t.name||'salida')+'.gpx', trackGPX(t.name, decPoly(t.g), t.tT, t.tE, t.t0), 'application/gpx+xml');
+  if (x.v==='nav' || x.v==='rev'){ let r={id:'trip-'+t.id, name:t.name, type:'dia', source:'track', geom:decPoly(t.g), wps:[], created:t.date}; if (x.v==='rev') r=reversedRoute(r); else analyze(r,true); return startNav(r); }
   if (x.v==='map'){ const r={geom:decPoly(t.g), wps:[], source:'track'}; analyze(r,true); drawRoute(r); map.fitBounds(L.latLngBounds(r.geom),{padding:[30,30]}); if (innerWidth<1000) setSheet('closed'); }
   renderRutas(); }
 $('#mBody').addEventListener('change', async e=>{ if (e.target.id!=='trPh' || !curTrip) return; const t=curTrip;
@@ -1186,11 +1206,185 @@ async function sharedIn(){ if (!/[?&]shared=1/.test(location.search)) return; hi
   const c=await cacheOpen('r4x4-share'); if (!c) return; for (const k of await c.keys()){ const r=await c.match(k); const name=decodeURIComponent(k.url.split('/').pop()); importText(await r.text(), name); await c.delete(k); }
   openTab('rutas'); }
 
+/* ---------- Grabación de recorridos: guardado continuo, pausa y vuelta por el track ---------- */
+const RECK='r4x4.rec';
+function simplify(g, tol){ const n=g.length; if (n<3) return g.map((_,i)=>i); const keep=new Uint8Array(n); keep[0]=keep[n-1]=1; const st=[[0,n-1]];
+  while (st.length){ const [a,b]=st.pop(); let md=0, mi=-1; for (let i=a+1;i<b;i++){ const d=segDist(g[i],g[a],g[b]); if (d>md){ md=d; mi=i; } }
+    if (md>tol && mi>0){ keep[mi]=1; st.push([a,mi],[mi,b]); } }
+  const out=[]; for (let i=0;i<n;i++) if (keep[i]) out.push(i); return out; }
+function recSave(force){ if (!NV.on) return; if (!force && Date.now()-(NV.recT||0)<5000) return; NV.recT=Date.now();
+  try { localStorage.setItem(RECK, JSON.stringify({t0:NV.t0, g:encPoly(NV.track), tT:NV.tT, tE:NV.tE, done:NV.done, route:NV.back?null:(NV.route?.id||null), at:Date.now()})); } catch {} }
+function recClear(){ try { localStorage.removeItem(RECK); } catch {} }
+function recUi(){ const b=$('#hPause'); if (!b) return; b.textContent=NV.paused?'Seguir':'Pausa'; b.classList.toggle('on', !!NV.paused);
+  $('#hRec').textContent = NV.paused ? 'Grabación en pausa' : NV.back ? 'Volviendo por tu recorrido · grabando' : 'Grabando'; $('#hRec').classList.toggle('paused', !!NV.paused);
+  $('#hBack').classList.toggle('on', !!NV.back); }
+async function recResume(){ let x=null; try { x=JSON.parse(localStorage.getItem(RECK)); } catch {} if (!x || !x.g) return;
+  const g=decPoly(x.g); if (g.length<3 || x.done<50 || Date.now()-x.at>4*864e5){ recClear(); return; }
+  const v=await modal(`<h3>Tienes una grabación sin terminar</h3><p>${fmtKm(x.done)} grabados, empezó el ${esc(new Date(x.t0).toLocaleString('es-ES',{weekday:'long', hour:'2-digit', minute:'2-digit'}))}. No se ha perdido nada: el recorrido se guarda solo mientras conduces.</p>`,
+    [['Descartar','del','danger'],['Guardar en el diario','save'],['Seguir grabando',1,'pri']]);
+  if (!v || v.v==='del'){ if (v) recClear(); return; }
+  const rec={g, tT:x.tT||[], tE:x.tE||[], t0:x.t0, done:x.done};
+  if (v.v==='save'){ recClear(); return saveTripDialog(g, x.done, ((x.tT||[]).at(-1)||0)/3600, null, rec); }
+  const r=x.route ? S.routes.find(z=>z.id===x.route) : null; startNav(r||null, rec); }
+function reversedRoute(r){ const x={id:(r.id||uid())+'-rev', name:(r.name||'Ruta')+' (al revés)', type:r.type||'dia', source:'track', geom:r.geom.slice().reverse(), wps:(r.wps||[]).slice().reverse(), created:r.created||today()}; analyze(x,true); return x; }
+async function goBack(){ if (!NV.on) return;
+  if (NV.back){ const x=await modal('<p>¿Dejar de volver por tu recorrido?</p>', [['No',null],['Sí, dejar de volver',1,'pri']]); if (!x) return;
+    NV.back=false; setNavRoute(null); drawRoute(activeRoute()); recUi(); return; }
+  if (NV.track.length<3 || NV.done<60) return toast('Todavía no hay recorrido grabado para volver', 2500, true);
+  const x=await modal(`<h3>Volver por donde has venido</h3><p>Te guío de vuelta por tu propio recorrido (${fmtKm(NV.done)}) hasta el punto de salida, con indicaciones y avisos. La grabación sigue.</p>`, [['Cancelar',null],['Volver al inicio',1,'pri']]);
+  if (!x) return;
+  const g=simplify(NV.track, 3).map(i=>NV.track[i]).reverse();
+  const r={id:'vuelta', name:'Vuelta por tu recorrido', type:'dia', source:'track', geom:g, wps:[], created:today()}; analyze(r,true);
+  NV.back=true; setNavRoute(r); recUi(); NV.follow=true; $('#hFollow').classList.add('on'); if (NV.last) camera(NV.last, S.lastPos?.v);
+  if (NV.lastRaw) onPos(NV.lastRaw); speak('Vuelta activada. Sigue tu recorrido hasta el punto de salida', true); }
+function trackGPX(name, g, tT, tE, t0){ const pts=g.map((p,i)=>`<trkpt lat="${p[0].toFixed(6)}" lon="${p[1].toFixed(6)}">${tE?.[i]!=null?`<ele>${tE[i]}</ele>`:''}${t0&&tT?.[i]!=null?`<time>${new Date(t0+tT[i]*1000).toISOString()}</time>`:''}</trkpt>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Rutas 4x4" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${esc(name||'Salida 4x4')}</name></metadata>\n<trk><name>${esc(name||'Salida 4x4')}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>`; }
+$('#hPause').onclick=()=>{ NV.paused=!NV.paused; recUi(); recSave(true); speak(NV.paused?'Grabación en pausa':'Grabación reanudada'); };
+$('#hBack').onclick=goBack;
+
+/* ---------- Avisos de cercanía: caminos prohibidos, barreras y espacios protegidos (voz y vibración) ---------- */
+const VIB={ban:[600,200,600,200,600], area:[300,150,300,150,300], warn:[250,120,250], info:[150]};
+function buzz(kind){ if (S.settings.vibrate===false) return; try { navigator.vibrate?.(VIB[kind]||VIB.info); } catch {} }
+const PX={t:0, p:null, said:new Map(), inA:null, timer:null};
+function proxReset(){ PX.t=0; PX.p=null; PX.said.clear(); PX.inA=null; }
+function proxAlert(key, text, kind, ttl){ const last=PX.said.get(key); if (last && Date.now()-last<ttl) return false; PX.said.set(key, Date.now());
+  buzz(kind); speak(text, kind==='ban'||kind==='area');
+  const e=$('#hProx'); e.hidden=false; e.className='hudalert prox '+kind; e.textContent=text; clearTimeout(PX.timer); PX.timer=setTimeout(()=>{ e.hidden=true; }, 15000); return true; }
+const fwd=(p, h, m)=>[p[0]+m*Math.cos(h*rad)/111320, p[1]+m*Math.sin(h*rad)/(111320*Math.cos(p[0]*rad))];
+const ahead=(p, q, h)=>Math.abs(((brg(p,q)-h+540)%360)-180)<55;
+const BARR={gate:'una puerta o portón', chain:'una cadena', lift_gate:'una barrera', swing_gate:'una barrera', bollard:'bolardos', block:'bloques', jersey_barrier:'bloques', fence:'una valla', cattle_grid:'un paso canadiense'};
+function proxCheck(p, spd, head){
+  if (S.settings.prox===false || (!NET.ways.size && !NET.areas.length)) return;
+  if (PX.p && dist(PX.p,p)<12 && Date.now()-PX.t<4000) return; PX.p=p; PX.t=Date.now();
+  const moving = spd==null || spd>0.8;
+  const cur = NET.ways.size ? matchWay(p, 18) : null;
+  if (cur){ const lg=cur.c.legal;
+    if (lg.s==='no') proxAlert('on'+cur.id, 'Atención: estás en un camino con prohibición de circular'+(lg.why?': '+lg.why.toLowerCase():'')+'. Da la vuelta si no tienes autorización.', 'ban', 300000);
+    else if (lg.s==='restr') proxAlert('onr'+cur.id, 'Camino a revisar: '+(lg.why||'comprueba la señal a la entrada')+'.', 'warn', 900000); }
+  if (moving && NET.ways.size){ let jb=null, jd=Infinity, bb=null, bd=Infinity;
+    for (const [wid,i] of nearby(p,2)){ const w=NET.ways.get(wid); if (!w) continue; const q=w.g[i], id=w.n[i]; const d=dist(p,q); if (d>200 || d<10 || !ahead(p,q,head)) continue;
+      if (w.c.legal.s==='no' && w!==cur && (NET.adj.get(id)||[]).some(e=>e.w!==w.id && NET.ways.get(e.w)?.c.legal.s!=='no') && d<jd){ jd=d; jb=id; }
+      const br=NET.barriers.get(id); if (br && (!cur || cur.n.includes(id)) && d<bd && br.t.barrier!=='cattle_grid'){ bd=d; bb={id, t:br.t}; } }
+    if (jb!=null) proxAlert('j'+jb, `A ${fmtD(jd)}, cruce con un camino prohibido a vehículos. No lo tomes.`, 'ban', 600000);
+    if (bb) proxAlert('b'+bb.id, `A ${fmtD(bd)} hay ${BARR[bb.t.barrier]||'una barrera'} en el camino${bb.t.access==='no'||bb.t.motor_vehicle==='no'?': no se puede pasar con el coche':''}.`, 'warn', 600000); }
+  if (NET.areas.length){ const now=new Set(inAreas(p).map(a=>a.id)), first=PX.inA==null;
+    for (const a of NET.areas){ if (!now.has(a.id) || PX.inA?.has(a.id)) continue;
+      proxAlert('in'+a.id, `${first?'Estás dentro de':'Entras en'} ${a.nat?'el parque nacional':'un espacio protegido'}: ${a.name}. Circula solo por pistas autorizadas y sin salir del camino.`, a.nat?'ban':'area', 1800000); }
+    for (const id of PX.inA||[]) if (!now.has(id)){ const a=NET.areas.find(x=>x.id===id); if (a) proxAlert('out'+id, 'Sales de '+a.name+'.', 'info', 1800000); }
+    if (moving) for (const a of inAreas(fwd(p, head, 250))) if (!now.has(a.id)) proxAlert('near'+a.id, `A unos 250 metros entras en ${a.nat?'el parque nacional':'el espacio protegido'} ${a.name}.`, a.nat?'ban':'area', 1800000);
+    PX.inA=now; } }
+
+/* ---------- Mapas sin conexión: descarga guiada ---------- */
+S.offAreas = S.offAreas || [];
+const OFFL = {mtn:'Mapa IGN', pnoa:'Ortofoto', ignbase:'IGN Base'}, KB = {mtn:22, pnoa:28, ignbase:18};
+const OFF = {on:false, layer:'mtn', z:15, busy:false, stop:false, prevBase:null, shapes:L.layerGroup()};
+const gridRange=(b,z)=>{ const n=2**z, y=la=>Math.floor((1-Math.log(Math.tan(la*rad)+1/Math.cos(la*rad))/Math.PI)/2*n);
+  return [Math.floor((b[1]+180)/360*n), Math.floor((b[3]+180)/360*n), y(b[2]), y(b[0])]; };
+function tilesOfArea(a){ const out=[], z1=Math.min(a.z, BASES[a.layer].offMax);
+  if (a.kind!=='route'){ for (let z=9; z<=z1; z++){ const [x0,x1,y0,y1]=gridRange(a.b,z); for (let x=x0;x<=x1;x++) for (let y=y0;y<=y1;y++) out.push([z,x,y]); } return out; }
+  const g=decPoly(a.g), seen=new Set();
+  for (let z=9; z<=z1; z++){ const n=2**z, r=z<=12?0:1;
+    const cells=[]; for (let i=0;i<g.length;i++){ const p=g[i]; cells.push(p); if (i){ const d=dist(g[i-1],p), k=Math.ceil(d/300); for (let j=1;j<k;j++) cells.push([g[i-1][0]+(p[0]-g[i-1][0])*j/k, g[i-1][1]+(p[1]-g[i-1][1])*j/k]); } }
+    for (const p of cells){ const [x,,y]=gridRange([p[0],p[1],p[0],p[1]], z); for (let dx=-r;dx<=r;dx++) for (let dy=-r;dy<=r;dy++){ const k=z+'/'+(x+dx)+'/'+(y+dy); if (!seen.has(k)){ seen.add(k); out.push([z,x+dx,y+dy]); } } } }
+  return out; }
+function dataChunks(b){ const la=b[2]-b[0], lo=b[3]-b[1]; const nx=Math.max(1,Math.ceil(lo/0.45)), ny=Math.max(1,Math.ceil(la/0.45)); const out=[];
+  for (let i=0;i<ny;i++) for (let j=0;j<nx;j++) out.push([b[0]+la*i/ny, b[1]+lo*j/nx, b[0]+la*(i+1)/ny, b[1]+lo*(j+1)/nx].map(x=>x.toFixed(4)).join(','));
+  return out; }
+function routeChunks(g){ const out=[]; let bb=null; const close=()=>{ if (bb) out.push([bb[0]-.01,bb[1]-.01,bb[2]+.01,bb[3]+.01].map(x=>x.toFixed(4)).join(',')); bb=null; };
+  for (const p of g){ const nb=bb?[Math.min(bb[0],p[0]),Math.min(bb[1],p[1]),Math.max(bb[2],p[0]),Math.max(bb[3],p[1])]:[p[0],p[1],p[0],p[1]];
+    if (bb && (nb[2]-nb[0]+.02)*(nb[3]-nb[1]+.02)>0.2){ close(); bb=[p[0],p[1],p[0],p[1]]; } else bb=nb; }
+  close(); return out; }
+function frameBounds(){ const f=$('#dlFrame').getBoundingClientRect(), m=map.getContainer().getBoundingClientRect();
+  const a=map.containerPointToLatLng([f.left-m.left, f.bottom-m.top]), c=map.containerPointToLatLng([f.right-m.left, f.top-m.top]);
+  return [a.lat, a.lng, c.lat, c.lng]; }
+function offEstimate(a){ const n=tilesOfArea(a).length; return {n, mb:Math.max(1,Math.round(n*KB[a.layer]/1024))}; }
+function offDraw(){ OFF.shapes.clearLayers(); for (const a of S.offAreas){ const st={color:'#2f9e44', weight:2, dashArray:'6 6', fill:false, interactive:false};
+    OFF.shapes.addLayer(a.kind==='route' ? L.polyline(decPoly(a.g), {...st, weight:14, opacity:.35, dashArray:null}) : L.rectangle([[a.b[0],a.b[1]],[a.b[2],a.b[3]]], st)); } }
+function offListHtml(){ if (!S.offAreas.length) return '<p><small>Todavía no has descargado ninguna zona. Pulsa <b>Descargar una zona</b>, encuadra el mapa y listo: el mapa, las pistas y la normativa quedan guardados en el móvil.</small></p>';
+  return `<div class="list card">${S.offAreas.map(a=>`<div class="it"><div class="grow"><b>${esc(a.name)}</b><br><small>${esc(OFFL[a.layer]||'')} · ${a.n} teselas (≈${a.mb} MB) · ${esc(a.date)}${a.fail?` · <span style="color:var(--r)">faltan ${a.fail}</span>`:''}</small></div><button class="btn sm" data-offgo="${a.id}">Ver</button><button class="btn sm" data-offup="${a.id}">Actualizar</button><button class="btn sm danger" data-offdel="${a.id}">Borrar</button></div>`).join('')}</div>`; }
+function offRender(){ const e=$('#dlBar'); if (!e) return; requestAnimationFrame(()=>document.documentElement.style.setProperty('--dlb', (e.offsetHeight||300)+'px'));
+  if (OFF.busy){ e.innerHTML=`<b>${esc(OFF.phase||'Descargando…')}</b><div class="prog"><i style="width:${OFF.pct||0}%"></i></div><small>${esc(OFF.lab||'')}</small><small>Puedes mover el mapa mientras tanto. No cierres la app.</small><div class="row"><button class="btn danger" id="dlStop">Parar</button></div>`; return; }
+  if (OFF.done){ const a=OFF.done; e.innerHTML=`<b>Listo: esta zona ya funciona sin cobertura</b><p><small>${a.n-a.fail} teselas de mapa${a.zones?' · pistas y normativa de '+a.zones+' bloque'+(a.zones>1?'s':''):''}${a.fail?` · ${a.fail} teselas fallidas (pulsa Actualizar más tarde)`:''}.</small></p><label class="f"><span>Nombre de la zona</span><input id="dlName" value="${esc(a.name)}"></label><div class="row"><button class="btn pri" id="dlOk">Hecho</button></div>`; return; }
+  const b=frameBounds(), est=offEstimate({b, layer:OFF.layer, z:OFF.z}), big=est.n>15000;
+  e.innerHTML=`<b>Descargar para usar sin cobertura</b>
+  <p class="dlstep"><span>1</span>Mueve y amplía el mapa hasta que la zona quede dentro del recuadro verde.</p>
+  <p class="dlstep"><span>2</span>Elige mapa y detalle, y pulsa Descargar.</p>
+  <div class="seg" id="dlLayer">${['mtn','pnoa'].map(k=>`<button data-v="${k}" class="${OFF.layer===k?'on':''}">${OFFL[k]}</button>`).join('')}</div>
+  <div class="seg" id="dlZoom" style="margin-top:6px">${[[14,'Normal'],[15,'Alto'],[16,'Máximo']].map(([z,n])=>`<button data-v="${z}" class="${OFF.z===z?'on':''}">${n}</button>`).join('')}</div>
+  <p style="margin:8px 0 4px">${big?`<b style="color:var(--r)">La zona es demasiado grande para este detalle (${est.n} teselas). Amplía el mapa o baja el detalle.</b>`:`<b>≈ ${est.mb} MB</b> · ${est.n} teselas de mapa + pistas, normativa y puntos de interés`}</p>
+  <div class="row"><button class="btn" id="dlCancel">Cerrar</button><button class="btn pri" id="dlGo" ${big?'disabled':''}>Descargar</button></div>
+  ${S.offAreas.length?`<small>${S.offAreas.length} zona${S.offAreas.length>1?'s':''} descargada${S.offAreas.length>1?'s':''} (en verde en el mapa). Las gestionas en Ajustes.</small>`:''}`; }
+function offOpen(){ if (NV.on) return toast('Termina la navegación para descargar zonas', 2500, true); OFF.on=true; OFF.done=null; if (innerWidth<1000) setSheet('closed'); openTab('mapa');
+  if (map.setBearing) map.setBearing(0); document.body.classList.add('dlmode'); $('#fabOff').classList.add('on'); $('#dl').hidden=false; offDraw(); OFF.shapes.addTo(map); offRender(); setTimeout(offRender, 80); }
+function offClose(){ if (OFF.busy) return toast('Pulsa Parar para cancelar la descarga', 2500, true); OFF.on=false; $('#fabOff').classList.remove('on'); document.body.classList.remove('dlmode','dlroute'); $('#dl').hidden=true; map.removeLayer(OFF.shapes); }
+map.on('moveend', ()=>{ if (OFF.on && !OFF.busy && !OFF.done) offRender(); });
+async function offRun(a, chunks){ const c=await cacheOpen('r4x4-tiles'); if (!c){ toast('Este navegador no permite guardar mapas aquí. Instala la app desde Ajustes.', 5000, true); return null; }
+  try { await navigator.storage?.persist?.(); } catch {}
+  OFF.busy=true; OFF.stop=false; OFF.full=false; OFF.done=null; OFF.pct=0; offRender();
+  const list=tilesOfArea(a), tot=list.length; let done=0, fail=0;
+  OFF.phase='Descargando el mapa…';
+  const work=async()=>{ while(list.length && !OFF.stop){ const u=tileUrl(a.layer, list.shift());
+      try { if (!(await c.match(u))){ let r=null;
+          // con CORS el navegador guarda el tamaño real; las respuestas opacas cuentan como varios MB cada una y llenan el espacio enseguida
+          if (OFF.cors!==false) try { r=await fetch(u,{mode:'cors'}); if (!r.ok) throw 0; OFF.cors=true; } catch { r=null; if (OFF.cors==null) OFF.cors=false; }
+          if (!r) r=await fetch(u,{mode:'no-cors'});
+          if (r.type!=='opaque' && !r.ok) throw 0; await c.put(u,r); } }
+      catch (e) { fail++; if (e?.name==='QuotaExceededError'){ OFF.stop=true; OFF.full=true; } }
+      done++; OFF.pct=Math.round(done/tot*85); OFF.lab=`${done} de ${tot} teselas${fail?' · '+fail+' fallidas':''}`; if (done%20===0 || !list.length) offRender(); } };
+  await Promise.all([work(),work(),work(),work(),work(),work()]);
+  let zones=0;
+  for (let i=0;i<chunks.length && !OFF.stop;i++){ OFF.phase=`Descargando pistas y normativa${chunks.length>1?` (${i+1} de ${chunks.length})`:''}…`; OFF.pct=85+Math.round(i/chunks.length*15); OFF.lab='Puede tardar un poco si el servidor de datos está ocupado'; offRender();
+    const {data}=await fetchZone(chunks[i]); if (data){ ingest(data); const z=await storeZone(data, chunks[i]); if (z){ zones++; (a.zoneIds=a.zoneIds||[]).push(z.id); } } }
+  if (zones){ drawNet(); refreshActive(); }
+  if (OFF.full) toast('El móvil no deja guardar más mapas aquí: borra alguna zona descargada o baja el detalle.', 6000, true);
+  OFF.busy=false; a.n=tot; a.fail=fail+(OFF.stop?list.length:0); a.zones=zones; a.mb=Math.max(1,Math.round(tot*KB[a.layer]/1024)); a.date=today();
+  return a; }
+function offAutoName(b){ const m=[(b[0]+b[2])/2,(b[1]+b[3])/2]; const ar=NET.areas.find(x=>inAreas(m).includes(x)); if (ar) return ar.name;
+  let best=null, bd=Infinity; for (const w of NET.ways.values()){ if (!w.reg) continue; const d=dist(m, w.g[0]); if (d<bd){ bd=d; best=w; } }
+  const reg=best && (CCAA[best.reg]?.n || (best.reg==='PT'?'Portugal':''));
+  return (reg?'Zona en '+reg:'Zona')+' · '+new Date().toLocaleDateString('es-ES',{day:'numeric', month:'short'}); }
+async function offStart(){ const b=frameBounds(); const a={id:uid(), kind:'box', b, layer:OFF.layer, z:OFF.z, name:''};
+  const r=await offRun(a, dataChunks(b)); if (!r) return; a.name=offAutoName(b); S.offAreas.push(a); save(); offDraw(); OFF.done=a; offRender();
+  buzz('info'); toast(OFF.stop?'Descarga detenida: se guarda lo descargado':'Zona descargada', 3500, true); }
+async function offRoute(r){ if (!r?.geom?.length) return; const g=simplify(r.geom, 15).map(i=>r.geom[i]);
+  let bb=[90,180,-90,-180]; for (const p of g){ bb=[Math.min(bb[0],p[0]),Math.min(bb[1],p[1]),Math.max(bb[2],p[0]),Math.max(bb[3],p[1])]; }
+  const a={id:uid(), kind:'route', g:encPoly(g), b:bb, layer:'mtn', z:16, name:r.name||'Ruta'}; const est=offEstimate(a);
+  const x=await modal(`<h3>Descargar el mapa de la ruta</h3><p>Se guarda una franja de unos 2 km alrededor de <b>${esc(a.name)}</b> con el mapa del IGN muy detallado, y las pistas y normativa de la zona.</p><p><b>≈ ${est.mb} MB</b> · ${est.n} teselas</p>`, [['Cancelar',null],['Descargar',1,'pri']]);
+  if (!x) return; if (innerWidth<1000) setSheet('closed'); openTab('mapa'); OFF.on=true; document.body.classList.add('dlmode','dlroute'); $('#dl').hidden=false; offDraw(); OFF.shapes.addTo(map);
+  const res=await offRun(a, routeChunks(g)); if (!res){ offClose(); return; } S.offAreas.push(a); save(); offDraw(); OFF.done=a; offRender(); buzz('info'); }
+async function offGo(id){ const a=S.offAreas.find(x=>x.id===id); if (!a) return; if (innerWidth<1000) setSheet('closed'); openTab('mapa'); offDraw(); OFF.shapes.addTo(map);
+  map.fitBounds([[a.b[0],a.b[1]],[a.b[2],a.b[3]]], {padding:[20,20]}); if (BASES[S.settings.base].off===false) setBase(a.layer); setTimeout(()=>{ if (!OFF.on) map.removeLayer(OFF.shapes); }, 6000); }
+async function offUpdate(id){ const a=S.offAreas.find(x=>x.id===id); if (!a) return; if (!navigator.onLine) return toast('Necesitas conexión para actualizar', 2500, true);
+  openTab('mapa'); OFF.on=true; document.body.classList.add('dlmode','dlroute'); $('#dl').hidden=false; offDraw(); OFF.shapes.addTo(map);
+  await offRun(a, a.kind==='route'?routeChunks(decPoly(a.g)):dataChunks(a.b)); save(); OFF.done=a; offRender(); }
+async function offDelete(id){ const a=S.offAreas.find(x=>x.id===id); if (!a) return;
+  const ok=await modal(`<p>¿Borrar la zona descargada <b>${esc(a.name)}</b>? Lo que compartan otras zonas se mantiene.</p>`, [['Cancelar',null],['Borrar',1,'pri']]); if (!ok) return;
+  const others=new Set(); for (const o of S.offAreas) if (o!==a) for (const t of tilesOfArea(o)) others.add(tileUrl(o.layer,t));
+  const c=await cacheOpen('r4x4-tiles'); if (c) for (const t of tilesOfArea(a)){ const u=tileUrl(a.layer,t); if (!others.has(u)) try { await c.delete(u); } catch {} }
+  const dc=await cacheOpen('r4x4-data'); for (const zid of a.zoneIds||[]){ S.zones=S.zones.filter(z=>z.id!==zid); try { await dc?.delete('https://rutas4x4.local/zona/'+zid); } catch {} }
+  S.offAreas=S.offAreas.filter(x=>x!==a); save(); offDraw(); renderAjustes(); toast('Zona borrada', 2000, true); }
+$('#dl').addEventListener('click', e=>{ const t=e.target.closest('button'); if (!t) return;
+  if (t.parentElement.id==='dlLayer'){ OFF.layer=t.dataset.v; offRender(); }
+  if (t.parentElement.id==='dlZoom'){ OFF.z=+t.dataset.v; offRender(); }
+  if (t.id==='dlCancel') offClose();
+  if (t.id==='dlGo') offStart();
+  if (t.id==='dlStop') OFF.stop=true;
+  if (t.id==='dlOk'){ const n=($('#dlName').value||'').trim(); if (n && OFF.done){ OFF.done.name=n; save(); } OFF.done=null; document.body.classList.remove('dlroute'); offClose(); } });
+$('#fabOff').onclick=()=>OFF.on?offClose():offOpen();
+async function offQuota(){ try { const q=await navigator.storage?.estimate?.(); const e=document.getElementById('oQuota'); if (q && e) e.textContent=`Espacio usado por la app: ${Math.round((q.usage||0)/1048576)} MB de ${Math.round((q.quota||0)/1048576)} MB disponibles.`; } catch {} }
+function netChange(){ const k=S.settings.base;
+  if (!navigator.onLine && !BASES[k].off && S.offAreas.length){ OFF.prevBase=k; const c=map.getCenter(); const a=S.offAreas.find(x=>c.lat>=x.b[0]&&c.lat<=x.b[2]&&c.lng>=x.b[1]&&c.lng<=x.b[3])||S.offAreas[0];
+    setBase(a.layer); toast('Sin cobertura: uso el mapa descargado ('+OFFL[a.layer]+')', 4000, true); return; }
+  if (navigator.onLine && OFF.prevBase){ const p=OFF.prevBase; OFF.prevBase=null; setBase(p); return; }
+  if (BASES[k].off) setBase(k); }
+addEventListener('online', netChange); addEventListener('offline', netChange); if (!navigator.onLine) netChange();
+
 /* ---------- Arranque ---------- */
 drawMates(); drawPois();
 if (S.active){ const r=activeRoute(); if (r) drawRoute(r); }
 restoreZones();
 sharedIn();
+setTimeout(recResume, 800);
 { const q=new URLSearchParams(location.search).get('seguir');
   if (q){ history.replaceState(null,'',location.pathname); const code=q.trim().toUpperCase();
     if (code!==S.live.code){ const prev = S.live.code && !S.live.follow ? {code:S.live.code, on:!!S.live.on} : S.live.prev||null;
