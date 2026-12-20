@@ -4,8 +4,11 @@ App web (instalable en el móvil y usable sin conexión) para planificar y segui
 
 - Tramos por dificultad: verde, naranja, rojo y negro, con vadeos, barro, piedra y pendientes.
 - Caminos en morado (prohibido con prueba concreta: señal, barrera, cortafuegos o parque nacional) y en amarillo (a revisar: depende de la pista y de la regla de cada comunidad). Las pistas que marques como abiertas quedan guardadas.
-- GPS en ruta, grabación de recorridos, importar y exportar GPX y KML.
-- Mapas sin conexión (IGN y PNOA).
+- GPS en ruta y grabación de recorridos que se guarda sola (si el móvil cierra la app, se recupera al abrirla), con pausa, botón «Volver» para regresar por tu propio track y exportación a GPX con hora y altitud.
+- Seguir cualquier ruta o salida grabada, también al revés.
+- Avisos por voz y vibración al acercarte a cruces con caminos prohibidos, barreras y espacios protegidos, aunque no sigas ninguna ruta.
+- Mapas sin conexión en dos pasos: encuadra la zona y pulsa Descargar (mapa IGN u ortofoto, más pistas y normativa), o descarga la franja de una ruta. Si te quedas sin cobertura, la app cambia sola al mapa descargado.
+- Importar y exportar GPX y KML.
 - Revisiones y modificaciones del vehículo, avisos de fuego y caza, y compartir rutas y posiciones en grupo.
 
 Los datos de OpenStreetMap pueden estar incompletos: manda siempre la señalización del terreno.
