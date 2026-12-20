@@ -339,7 +339,9 @@ const BASES = {
   mtn:{n:'Mapa IGN con pistas (España)', u:IGN('MTN','mapa-raster','image/jpeg'), max:17, a:'© Instituto Geográfico Nacional', off:true, offMax:16},
   ignbase:{n:'IGN Base (España)', u:IGN('IGNBaseTodo','ign-base','image/jpeg'), max:17, a:'© Instituto Geográfico Nacional', off:true, offMax:16},
   pnoa:{n:'Ortofoto PNOA (España)', u:IGN('OI.OrthoimageCoverage','pnoa-ma','image/jpeg'), max:19, a:'© IGN · PNOA', off:true, offMax:17},
-  osm:{n:'OpenStreetMap', u:'https://tile.openstreetmap.org/{z}/{x}/{y}.png', max:19, a:'© OpenStreetMap', off:false}};
+  osm:{n:'OpenStreetMap', u:'https://tile.openstreetmap.org/{z}/{x}/{y}.png', max:19, a:'© OpenStreetMap', off:false},
+  sat:{n:'Satélite (mundial)', u:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max:19, a:'Imágenes © Esri, Maxar, Earthstar Geographics', off:false}};
+const BASEUI = [['sat','Satélite','Terreno real, en todo el mundo','#3b5323'],['pnoa','Ortofoto PNOA','Foto aérea de España, la más nítida','#4f5d2f'],['topo','Topográfico','Curvas de nivel y relieve','#c9b98f'],['mtn','Mapa IGN','Mapa oficial con pistas (España)','#e6d9b8'],['ignbase','IGN Base','Mapa sencillo y claro (España)','#efe9dc'],['osm','Callejero','OpenStreetMap','#f2efe9']];
 const map = L.map('map', {zoomControl:false, preferCanvas:true, rotate:!!L.Map.prototype.setBearing, rotateControl:false, touchRotate:false, shiftKeyRotate:false}).setView(S.view?.c || [40.2, -3.7], S.view?.z || 6);
 L.control.zoom({position:'bottomright'}).addTo(map);
 L.control.scale({imperial:false, position:'bottomleft'}).addTo(map);
@@ -366,16 +368,19 @@ function wayPopup(w){ const c=w.c;
   ${(c.legal.notes||[]).length?'<div class="notebox">'+c.legal.notes.map(esc).join('<br>')+'</div>':''}
   ${c.legal.s!=='ok'&&!S.ovr[w.id]?`<button class="btn sm pri" data-open="${w.id}">La he pasado: está abierta</button> `:''}
   ${c.note?'<br><i>'+esc(c.note)+'</i>':''}<br><button class="btn sm" data-ovr="${w.id}">Corregir esta pista</button><br><small>Datos OpenStreetMap, vía ${w.id}. Las señales en el terreno mandan.</small>`; }
+const netW = () => { const z=map.getZoom(); return z<11?2.5 : z<13?4 : z<15?5.5 : 7; };
+map.on('zoomend', ()=>{ if (NET.ways.size && NET.wz!==netW()) drawNet(); });
 function drawNet(){
   netLayer.clearLayers(); areaLayer.clearLayers(); fordLayer.clearLayers();
-  for (const w of NET.ways.values()){ const c=w.c;
-    if (c.asph && w.t.highway!=='track') continue;
-    const col = c.lv<0 ? UNK : LV[c.lv].c;
-    const pl = L.polyline(w.g, {renderer:rNet, color:col, weight:c.lv===3?5:4, opacity:.85, dashArray:c.lv<0?'6 6':null}).bindPopup(()=>wayPopup(w));
-    netLayer.addLayer(pl);
-    if (c.legal.s==='no') netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:BAN, weight:7, opacity:.9, dashArray:'2 9', lineCap:'round'}).bindPopup(()=>wayPopup(w)));
-    else if (c.legal.s==='restr'){ netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:'#1f1a15', weight:8, opacity:.85, dashArray:'2 10', lineCap:'round', interactive:false}));
-      netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:DUD, weight:5, opacity:1, dashArray:'2 10', lineCap:'round'}).bindPopup(()=>wayPopup(w))); }
+  const W = netW(); NET.wz = W;
+  const ways=[...NET.ways.values()].filter(w=>!(w.c.asph && w.t.highway!=='track'));
+  // borde blanco debajo de todo: los caminos se ven igual sobre mapa, satélite u ortofoto
+  for (const w of ways) netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:'#fff', weight:W+(w.c.legal.s==='ok'||w.c.legal.s==='?'?3:6), opacity:.9, interactive:false}));
+  for (const w of ways){ const c=w.c; const col = c.lv<0 ? UNK : LV[c.lv].c;
+    netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:col, weight:c.lv===3?W+1:W, opacity:1, dashArray:c.lv<0?(W*1.5)+' '+(W*1.5):null}).bindPopup(()=>wayPopup(w)));
+    if (c.legal.s==='no') netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:BAN, weight:W+3, opacity:1, dashArray:'2 '+(W*2.2), lineCap:'round'}).bindPopup(()=>wayPopup(w)));
+    else if (c.legal.s==='restr'){ netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:'#1f1a15', weight:W+4, opacity:.85, dashArray:'2 '+(W*2.4), lineCap:'round', interactive:false}));
+      netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:DUD, weight:W+1, opacity:1, dashArray:'2 '+(W*2.4), lineCap:'round'}).bindPopup(()=>wayPopup(w))); }
   }
   for (const a of NET.areas) for (const s of a.segs) areaLayer.addLayer(L.polyline(s, {renderer:rNet, color:'#0b7285', weight:2.5, dashArray:'10 6', opacity:.8, interactive:true}).bindTooltip(esc(a.kind+': '+a.name), {sticky:true}));
   for (const f of NET.fords) fordLayer.addLayer(L.circleMarker(f.p, {renderer:rNet, radius:6, color:'#fff', weight:2, fillColor:'#1c7ed6', fillOpacity:1}).bindPopup('<b>Vadeo</b><br>Comprueba la profundidad a pie antes de cruzar y no pases con corriente fuerte. Tras vadeos profundos revisa el aceite de diferenciales.'));
@@ -975,10 +980,12 @@ ap.addEventListener('change', e=>{ const t=e.target, st=S.settings;
   if (t.dataset.poi){ st.poi[t.dataset.poi]=t.checked?1:0; save(); drawPois(); } });
 
 /* ---------- Capas ---------- */
-$('#fabLayers').onclick=async()=>{ const x=await modal(`<h3>Mapa de fondo</h3><div class="layers">${Object.entries(BASES).map(([k,b])=>`<label><input type="radio" name="bl" id="bl_${k}" ${S.settings.base===k?'checked':''}>${esc(b.n)}</label>`).join('')}</div>
+$('#fabLayers').onclick=async()=>{ const x=await modal(`<h3>Tipo de mapa</h3><div class="basepick">${BASEUI.map(([k,n,d,c])=>`<button type="button" data-base="${k}" class="${S.settings.base===k?'on':''}"><i style="background:${c}"></i><b>${n}</b><small>${d}</small></button>`).join('')}</div>
   <h3>Mostrar</h3><div class="layers"><label><input type="checkbox" id="lyNet" ${map.hasLayer(netLayer)?'checked':''}>Pistas cargadas por dificultad</label><label><input type="checkbox" id="lyArea" ${map.hasLayer(areaLayer)?'checked':''}>Espacios protegidos</label><label><input type="checkbox" id="lyPoi" ${map.hasLayer(poiLayer)?'checked':''}>Puntos de interés</label></div>`, [['Cerrar',1,'pri']]);
-  if (!x) return; for (const k in BASES) if (x.f['bl_'+k]) setBase(k);
+  if (!x) return;
   [[netLayer,'lyNet'],[areaLayer,'lyArea'],[poiLayer,'lyPoi'],[fordLayer,'lyNet']].forEach(([l,id])=>{ if (x.f[id]) l.addTo(map); else map.removeLayer(l); }); };
+$('#mBody').addEventListener('click', e=>{ const b=e.target.closest('[data-base]'); if (!b) return; OFF.prevBase=null; setBase(b.dataset.base);
+  b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b)); toast('Mapa: '+BASEUI.find(z=>z[0]===b.dataset.base)[1], 1800, true); });
 $('#fabLoad').onclick=()=>{ if ($('#fabLoad').classList.contains('far')) return toast('Acerca el mapa a la zona donde vas (unos 40 × 40 km) y vuelve a pulsar', 3500, true); loadZone(); };
 function loadUpd(){ const b=map.getBounds(), big=(b.getNorth()-b.getSouth())*(b.getEast()-b.getWest())>0.3, f=$('#fabLoad'); if (f.disabled) return;
   f.classList.toggle('far', big); f.textContent = big ? 'Acércate para cargar pistas' : 'Cargar pistas aquí'; }
@@ -1267,6 +1274,7 @@ function trackGPX(name, g, tT, tE, t0){ const pts=g.map((p,i)=>`<trkpt lat="${p[
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Rutas 4x4" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${esc(name||'Salida 4x4')}</name></metadata>\n<trk><name>${esc(name||'Salida 4x4')}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>`; }
 $('#hPause').onclick=()=>{ NV.paused=!NV.paused; recUi(); recSave(true); speak(NV.paused?'Grabación en pausa':'Grabación reanudada'); };
 $('#hBack').onclick=goBack;
+$('#hMore').onclick=()=>{ const h=$('#hudB .hudbtns'); h.classList.toggle('more'); $('#hMore').textContent=h.classList.contains('more')?'Menos':'Más'; };
 
 /* ---------- Avisos de cercanía: caminos prohibidos, barreras y espacios protegidos (voz y vibración) ---------- */
 const VIB={ban:[600,200,600,200,600], area:[300,150,300,150,300], warn:[250,120,250], info:[150]};
