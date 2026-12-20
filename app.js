@@ -657,7 +657,7 @@ function computeTurns(r){ const g=r.geom, c=NV.c, out=[]; if (g.length<3) return
   out.push({i:g.length-1, m:c.at(-1), dir:'end', txt:'Llegada al destino', name:''});
   return out; }
 function setNavRoute(r){ NV.route=r||null; NV.c=r?cum(r.geom):null; NV.idx=0; NV.lastSeg=null; NV.lastAlert='';
-  NV.turns=r?computeTurns(r):[]; NV.tSaid={}; NV.arrived=false; NV.off=0; $('#hTurn').hidden=!r; NV.doneLine?.setLatLngs([]); if (r) drawRoute(r); }
+  NV.turns=r?computeTurns(r):[]; NV.tSaid={}; NV.arrived=false; NV.off=0; NV.joined=false; NV.joining=false; $('#hTurn').hidden=!r; NV.doneLine?.setLatLngs([]); if (r) drawRoute(r); }
 async function startNav(r, resume){
   NV.track=resume?.g||[]; NV.tT=resume?.tT||[]; NV.tE=resume?.tE||[]; NV.done=resume?.done||0; NV.t0=resume?.t0||Date.now(); NV.last=null; NV.paused=false; NV.back=false; NV.on=true;
   setNavRoute(r); NV.follow=true; $('#hFollow').classList.add('on'); proxReset(); recUi();
@@ -686,11 +686,13 @@ function stopNav(){ if (NV.watch!=null) navigator.geolocation.clearWatch(NV.watc
 function hudSeg(t){ $('#hSeg').innerHTML=t; document.documentElement.style.setProperty('--hb', ($('#hudB').offsetHeight||200)+'px'); }
 function hudAlert(t, cls=''){ const a=$('#hAlert'); if (!t){ a.hidden=true; NV.lastAlert=''; return; } a.hidden=false; a.className='hudalert '+cls; a.textContent=t;
   const k=t.replace(/\d+/g,'#'); if (k!==NV.lastAlert){ NV.lastAlert=k; buzz(/prohibici/.test(t)?'ban':cls==='b'?'info':'warn'); speak(t); } }
+const LAND = matchMedia('(orientation: landscape) and (max-height: 600px)');
+LAND.addEventListener?.('change', ()=>{ setTimeout(()=>{ map.invalidateSize(); if (NV.on){ hudSeg($('#hSeg').innerHTML); if (NV.follow && NV.last) camera(NV.last, S.lastPos?.v); } }, 120); });
 const fmtD = m => m>=1000 ? (m/1000).toFixed(m>=10000?0:1)+' km' : (m>=100?Math.round(m/50)*50:Math.round(m/10)*10)+' m';
 function camera(p, spd){
   const b = S.settings.headUp ? -NV.head : 0; if (map.setBearing && Math.abs(((map.getBearing()-b+540)%360)-180)>2) map.setBearing(b);
   const z = spd==null ? Math.max(map.getZoom(),16) : spd<4 ? 17 : spd<11 ? 16 : 15;
-  const mpp = 40075016*Math.cos(p[0]*rad)/2**(z+8); const H=map.getSize().y, top=($('#hud').offsetHeight||0)+8, bot=H-($('#hudB').offsetHeight||0);
+  const mpp = 40075016*Math.cos(p[0]*rad)/2**(z+8); const H=map.getSize().y, land=LAND.matches, top=($('#hud').offsetHeight||0)+8, bot=land?H:H-($('#hudB').offsetHeight||0);
   const px = (bot-0.3*(bot-top)) - H/2; const ahead=px*mpp; const h=(S.settings.headUp?NV.head:0)*rad;
   map.setView([p[0]+ahead*Math.cos(h)/111320, p[1]+ahead*Math.sin(h)/(111320*Math.cos(p[0]*rad))], z, {animate:true}); }
 function onPos(pos){ NV.lastRaw=pos;
@@ -715,6 +717,10 @@ function onPos(pos){ NV.lastRaw=pos;
   let bi=NV.idx, bd=Infinity; const lo=Math.max(1,NV.idx-50), hi=Math.min(r.geom.length-1, NV.idx+300);
   const scan=(a,b)=>{ for (let i=a;i<=b;i++){ const d=segDist(p,r.geom[i-1],r.geom[i]); if (d<bd){ bd=d; bi=i; } } };
   scan(lo,hi); if (bd>80) scan(1, r.geom.length-1);
+  // unirse a la ruta por el punto más cercano: al empezar lejos del inicio, no obliga a ir hasta la salida
+  if (!NV.joined){ NV.joined=true;
+    if (bd>100){ NV.idx=bi; NV.joining=true; NV.off=Date.now()-9000; NV.detourT=0; const km=NV.c[bi-1];
+      speak(`La ruta está a ${fmtD(bd)}. Te llevo al punto más cercano${km>200?', a '+fmtD(km)+' del inicio':''}.`, true); } }
   const onRoute = bd<=60;
   if (onRoute) NV.idx=bi;
   const pos_m = NV.c[NV.idx-1]+dist(r.geom[NV.idx-1], p);
@@ -737,13 +743,14 @@ function onPos(pos){ NV.lastRaw=pos;
   if (!NV.arrived && left<40){ NV.arrived=true; hudAlert('Has llegado al final de la ruta. Pulsa Terminar para guardar la salida.','b'); }
   // fuera de ruta: línea de vuelta y desvío por pistas
   if (!onRoute){ NV.off=NV.off||Date.now(); const np=r.geom[bi-1]; NV.backLine.setLatLngs([p, np]);
-    hudAlert(`Fuera de ruta: el track está a ${Math.round(bd)} m hacia el ${['norte','noreste','este','sureste','sur','suroeste','oeste','noroeste'][Math.round(brg(p,np)/45)%8]}`, 'r');
+    hudAlert(`${NV.joining?'Ve hacia la ruta: está':'Fuera de ruta: el track está'} a ${Math.round(bd)} m hacia el ${['norte','noreste','este','sureste','sur','suroeste','oeste','noroeste'][Math.round(brg(p,np)/45)%8]}`, 'r');
     if (NET.ways.size && Date.now()-NV.off>8000 && Date.now()-NV.detourT>20000){ NV.detourT=Date.now();
       const tgtM=Math.min(NV.c.at(-1), NV.c[bi-1]+250); let ti=bi; while (ti<r.geom.length-1 && NV.c[ti]<tgtM) ti++;
       const sa=snap(p), sb=snap(r.geom[ti]); const path = sa && sb && sa.d<400 ? (sa.id===sb.id?[]:astar(sa.id, sb.id)) : null;
       NV.detour.setLatLngs(path ? [p, NET.nodes.get(sa.id), ...path.map(([n])=>NET.nodes.get(n))] : []);
-      if (path) speak('Sigue la línea azul para volver a la ruta'); }
+      if (path) speak(NV.joining?'Sigue la línea azul para llegar a la ruta':'Sigue la línea azul para volver a la ruta'); }
     return; }
+  if (NV.joining){ NV.joining=false; speak('Ya estás en la ruta', true); }
   if (NV.off){ NV.off=0; NV.backLine.setLatLngs([]); NV.detour.setLatLngs([]); }
   let warn='', cls='';
   for (const s of r.segs){ if (s.i0 < NV.idx) continue; const ahead=NV.c[s.i0]-pos_m; if (ahead>1500) break;
