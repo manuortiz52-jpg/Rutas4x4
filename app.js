@@ -436,7 +436,7 @@ async function loadZone(){
   const bb = [b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(4)).join(',');
   const btn=$('#fabLoad'); btn.disabled=true; btn.textContent='Cargando…';
   const {data, err} = await fetchZone(bb, ()=>{ btn.textContent='Reintentando…'; });
-  btn.disabled=false; btn.textContent='Cargar zona';
+  btn.disabled=false; loadUpd();
   if (!data){ isPreview = isPreview || !navigator.onLine || (window.self!==window.top && /fetch|Load failed|NetworkError/i.test(err));
     const r = await modal(`<h3>No se ha podido cargar la zona</h3><p>${navigator.onLine?'Los servidores de datos no responden o la conexión está bloqueada ('+esc(err)+').':'No hay conexión. Usa una zona que ya hayas descargado.'}</p><p>¿Quieres probar la app con la zona de demostración? Son datos inventados para ver cómo funciona.</p>`, [['Cerrar',null],['Cargar demostración',1,'pri']]);
     if (r) loadDemo(); return; }
@@ -488,7 +488,7 @@ function loadDemo(){
 let draft=null;
 const TYPES = {dia:'Un día', etapas:'Varios días por etapas', travesia:'Travesía larga'};
 function activeRoute(){ return draft || S.routes.find(r=>r.id===S.active) || null; }
-function drawRoute(r){ routeLayer.clearLayers(); wpLayer.clearLayers(); if (!r || !r.geom?.length) return;
+function drawRoute(r){ setTimeout(goUpd,0); routeLayer.clearLayers(); wpLayer.clearLayers(); if (!r || !r.geom?.length) return;
   const g=r.geom;
   for (const x of r.segs||[]){ const pts=g.slice(x.i0, x.i1+1);
     routeLayer.addLayer(L.polyline(pts, {color:'#fff', weight:11, opacity:.9}));
@@ -671,6 +671,7 @@ async function startNav(r, resume){
   if (r && !resume) map.fitBounds(L.latLngBounds(r.geom),{padding:[40,40]});
   else if (NV.track.length) map.setView(NV.track.at(-1), 16);
   speak(r ? 'Navegación iniciada' : 'Grabando el recorrido'); recSave(true);
+  if (!S.tipScreen && /iPhone|iPad/.test(navigator.userAgent)){ S.tipScreen=1; save(); setTimeout(()=>toast('Deja la pantalla encendida: en iPhone el GPS se para si bloqueas el móvil. La app no la apaga mientras navegas.', 7000, true), 1500); }
   try { NV.lock = await navigator.wakeLock?.request('screen'); } catch {}
   if (!navigator.geolocation){ gpsFail(); return; }
   NV.watch = navigator.geolocation.watchPosition(onPos, err=>{ if (err.code===1) gpsFail(); else hudAlert('Buscando señal GPS…','b'); }, {enableHighAccuracy:true, maximumAge:1000, timeout:25000});
@@ -771,7 +772,18 @@ $('#hFollow').onclick=()=>{ NV.follow=!NV.follow; $('#hFollow').classList.toggle
 $('#hHead').onclick=()=>{ S.settings.headUp=!S.settings.headUp; save(); $('#hHead').textContent=S.settings.headUp?'Rumbo':'Norte'; if (!S.settings.headUp && map.setBearing) map.setBearing(0); toast(S.settings.headUp?'El mapa gira según tu rumbo':'Norte siempre arriba', 1800, true); if (NV.last) camera(NV.last, S.lastPos?.v); };
 $('#hHead').textContent=S.settings.headUp===false?'Norte':'Rumbo';
 map.on('dragstart', ()=>{ if (NV.on && NV.follow){ NV.follow=false; $('#hFollow').classList.remove('on'); } });
-$('#fabGps').onclick=()=>{ if (NV.on) { NV.follow=true; $('#hFollow').classList.add('on'); if (NV.last) camera(NV.last, S.lastPos?.v); } else startNav(activeRoute()); };
+$('#fabGps').onclick=()=>{ if (NV.on) { NV.follow=true; $('#hFollow').classList.add('on'); if (NV.last) camera(NV.last, S.lastPos?.v); return; } locateMe(); };
+let meDot=null;
+function locateMe(){ if (!navigator.geolocation) return toast('Este navegador no da la ubicación', 3000, true);
+  $('#fabGps').classList.add('busy'); toast('Buscando tu posición…', 8000, true);
+  navigator.geolocation.getCurrentPosition(pos=>{ $('#fabGps').classList.remove('busy'); const p=[pos.coords.latitude, pos.coords.longitude];
+    if (!meDot) meDot=L.circleMarker(p,{radius:9, color:'#fff', weight:3, fillColor:'#1f63d6', fillOpacity:1, interactive:false}).addTo(meLayer); else meDot.setLatLng(p).addTo(meLayer);
+    map.setView(p, Math.max(map.getZoom(), 14)); $('#toast').hidden=true; },
+    err=>{ $('#fabGps').classList.remove('busy'); toast(err.code===1 ? 'Permite la ubicación para este sitio en los ajustes del navegador' : isPreview||window.self!==window.top ? 'En la vista previa el GPS está bloqueado: abre la app instalada' : 'No encuentro señal GPS. Prueba al aire libre.', 5000, true); },
+    {enableHighAccuracy:true, timeout:20000, maximumAge:30000}); }
+/* Botón principal: grabar o navegar la ruta abierta */
+function goUpd(){ const r=S.routes.find(x=>x.id===S.active); $('#fabGoTxt').textContent = r ? 'Navegar: '+(r.name||'ruta') : 'Grabar recorrido'; $('#fabGo').classList.toggle('nav', !!r); }
+$('#fabGo').onclick=()=>{ meDot?.remove(); startNav(S.routes.find(x=>x.id===S.active)||null); };
 
 /* ---------- Avisos: fuego, caza, normativa, tiempo ---------- */
 function fireStatus(d=new Date()){ const m=d.getMonth()+1, day=d.getDate(); const md=m*100+day;
@@ -967,7 +979,14 @@ $('#fabLayers').onclick=async()=>{ const x=await modal(`<h3>Mapa de fondo</h3><d
   <h3>Mostrar</h3><div class="layers"><label><input type="checkbox" id="lyNet" ${map.hasLayer(netLayer)?'checked':''}>Pistas cargadas por dificultad</label><label><input type="checkbox" id="lyArea" ${map.hasLayer(areaLayer)?'checked':''}>Espacios protegidos</label><label><input type="checkbox" id="lyPoi" ${map.hasLayer(poiLayer)?'checked':''}>Puntos de interés</label></div>`, [['Cerrar',1,'pri']]);
   if (!x) return; for (const k in BASES) if (x.f['bl_'+k]) setBase(k);
   [[netLayer,'lyNet'],[areaLayer,'lyArea'],[poiLayer,'lyPoi'],[fordLayer,'lyNet']].forEach(([l,id])=>{ if (x.f[id]) l.addTo(map); else map.removeLayer(l); }); };
-$('#fabLoad').onclick=loadZone;
+$('#fabLoad').onclick=()=>{ if ($('#fabLoad').classList.contains('far')) return toast('Acerca el mapa a la zona donde vas (unos 40 × 40 km) y vuelve a pulsar', 3500, true); loadZone(); };
+function loadUpd(){ const b=map.getBounds(), big=(b.getNorth()-b.getSouth())*(b.getEast()-b.getWest())>0.3, f=$('#fabLoad'); if (f.disabled) return;
+  f.classList.toggle('far', big); f.textContent = big ? 'Acércate para cargar pistas' : 'Cargar pistas aquí'; }
+map.on('moveend', loadUpd); loadUpd();
+$('#legalChip').onclick=async()=>{ const ev=S.settings.legal==='evitar';
+  const x=await modal(`<h3>Caminos con prohibición</h3><p>Los caminos en <b style="color:${BAN}">morado</b> tienen prueba de prohibición (señal, barrera, cortafuegos o parque nacional). Los <b>amarillos</b> están «a revisar»: depende de la señal de cada pista.</p>
+    <p><b>Evitar:</b> al planificar, las rutas no pasan por caminos morados.<br><b>Solo avisar:</b> pueden pasar, pero te aviso en el mapa y por voz.</p>`, [['Cerrar',null],[ev?'Cambiar a solo avisar':'Cambiar a evitar',1,'pri']]);
+  if (!x) return; S.settings.legal=ev?'avisar':'evitar'; save(); updChips(); refreshActive(); toast(ev?'Ahora solo te aviso de los prohibidos':'Ahora las rutas evitan los prohibidos', 2500, true); };
 
 /* ---------- Pestañas y hoja ---------- */
 const renders={rutas:renderRutas, vehiculo:renderVeh, avisos:renderAvisos, grupo:renderGrupo, ajustes:renderAjustes};
@@ -1392,6 +1411,13 @@ if (S.active){ const r=activeRoute(); if (r) drawRoute(r); }
 restoreZones();
 sharedIn();
 setTimeout(recResume, 800);
+if (!S.intro && !localStorage.getItem('r4x4.rec')) setTimeout(async()=>{ S.intro=1; save();
+  const x=await modal(`<h2 style="margin-top:0">Bienvenido a Rutas 4x4</h2>
+  <div class="intro"><p><span class="n">1</span><span><b>Busca tu zona y pulsa «Cargar pistas aquí».</b> Las pistas se colorean por dificultad y en morado las prohibidas.</span></p>
+  <p><span class="n">2</span><span><b>Crea una ruta</b> tocando el mapa (pestaña Rutas), impórtala de Wikiloc o pide una circular.</span></p>
+  <p><span class="n">3</span><span><b>Pulsa el botón grande de abajo</b> para navegar la ruta o grabar tu recorrido. Te aviso por voz de prohibidos y espacios protegidos.</span></p>
+  <p><span class="n">4</span><span><b>Antes de ir sin cobertura</b>, descarga la zona con el botón «Sin conexión».</span></p></div>`, [['Ver la demostración','demo'],['Empezar',1,'pri']]);
+  if (x?.v==='demo') loadDemo(); }, 900);
 { const q=new URLSearchParams(location.search).get('seguir');
   if (q){ history.replaceState(null,'',location.pathname); const code=q.trim().toUpperCase();
     if (code!==S.live.code){ const prev = S.live.code && !S.live.follow ? {code:S.live.code, on:!!S.live.on} : S.live.prev||null;
