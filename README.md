@@ -12,3 +12,9 @@ App web (instalable en el móvil y usable sin conexión) para planificar y segui
 - Revisiones y modificaciones del vehículo, avisos de fuego y caza, y compartir rutas y posiciones en grupo.
 
 Los datos de OpenStreetMap pueden estar incompletos: manda siempre la señalización del terreno.
+
+## Pruebas
+
+`npm i --no-save playwright && node tests/regresion.js` abre la app con tamaño de iPhone y GPS simulado y comprueba SOS, grabación, navegación, normativa, modo sin conexión y actualización.
+
+Al publicar una versión nueva hay que subir el mismo número en `sw.js` (`VER`), `app.js` (`VERSION`) e `index.html` (`?v=`): así la app instalada se actualiza sola, sin cortar una navegación ni una grabación.

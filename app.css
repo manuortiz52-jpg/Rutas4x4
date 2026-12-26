@@ -226,8 +226,8 @@ body.nav #fabOff{display:none}
   body.nav #hudB .hudbtns button.on{background:#1f63d6d9}
   body.nav #hudB .hudbtns #hBack{background:#1c7ed6d9}
   body.nav #hudB .hudbtns button.danger{background:#e03131d9}
-  body.nav #hudB .hudbtns:not(.more) :is(#hHead,#hVoice,#hSim){display:none}
-  body.nav #hudB .hudbtns.more :is(#hFollow,#hPause,#hBack,#hSos,#hStop){display:none}
+  body.nav #hudB .hudbtns:not(.more) :is(#hHead,#hVoice,#hNet,#hFollow){display:none}
+  body.nav #hudB .hudbtns.more :is(#hPause,#hBack,#hSos,#hStop){display:none}
   body.nav #hMore{display:block}
   body.nav .leaflet-bottom.leaflet-left{display:none}
   body.nav .leaflet-bottom.leaflet-right{bottom:0;right:126px}
@@ -261,3 +261,19 @@ body:not(.nav):not(.sheet):not(.plan) #toast{bottom:calc(var(--tabs) + 84px)}
 .basepick button.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .basepick i{display:block;width:100%;height:26px;border-radius:7px;margin-bottom:4px}
 .basepick small{color:var(--mut);font-size:12px}
+
+/* Al conducir, más mapa a la vista: una fila de botones (el resto en «Más»), aviso de una línea y créditos pequeños */
+@media (orientation: portrait), (min-height: 601px){
+  body.nav #hMore{display:block}
+  body.nav #hudB .hudbtns:not(.more) :is(#hFollow,#hHead,#hVoice,#hNet,#hStop){display:none}
+  body.nav #hudB .hudbtns #hStop{grid-column:span 4}
+}
+body.nav .hudseg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+body.nav .hudalert{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px;padding:7px 10px}
+body.nav .hudalert:not(.prox){white-space:normal}
+body.nav .turn{padding:6px 12px;margin-bottom:6px}
+body.nav .leaflet-control-attribution{font-size:10px;line-height:1.3;opacity:.8}
+body.nav .leaflet-control-zoom{display:none}
+#toast{width:max-content}
+body.nav #toast{bottom:auto;top:calc(var(--top) + 60px)}
+@media (orientation: landscape) and (max-height: 600px){body.nav #toast{top:8px;left:calc(50% - 60px);max-width:60vw}}
