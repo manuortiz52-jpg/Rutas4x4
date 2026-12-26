@@ -226,8 +226,8 @@ body.nav #fabOff{display:none}
   body.nav #hudB .hudbtns button.on{background:#1f63d6d9}
   body.nav #hudB .hudbtns #hBack{background:#1c7ed6d9}
   body.nav #hudB .hudbtns button.danger{background:#e03131d9}
-  body.nav #hudB .hudbtns:not(.more) :is(#hHead,#hVoice,#hSim){display:none}
-  body.nav #hudB .hudbtns.more :is(#hFollow,#hPause,#hBack,#hSos,#hStop){display:none}
+  body.nav #hudB .hudbtns:not(.more) :is(#hHead,#hVoice,#hNet,#hFollow,#hRoad){display:none}
+  body.nav #hudB .hudbtns.more :is(#hPause,#hBack,#hSos,#hStop){display:none}
   body.nav #hMore{display:block}
   body.nav .leaflet-bottom.leaflet-left{display:none}
   body.nav .leaflet-bottom.leaflet-right{bottom:0;right:126px}
@@ -261,3 +261,29 @@ body:not(.nav):not(.sheet):not(.plan) #toast{bottom:calc(var(--tabs) + 84px)}
 .basepick button.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .basepick i{display:block;width:100%;height:26px;border-radius:7px;margin-bottom:4px}
 .basepick small{color:var(--mut);font-size:12px}
+
+/* Al conducir, más mapa a la vista: una fila de botones (el resto en «Más»), aviso de una línea y créditos pequeños */
+@media (orientation: portrait), (min-height: 601px){
+  body.nav #hMore{display:block}
+  body.nav #hudB .hudbtns:not(.more) :is(#hFollow,#hHead,#hVoice,#hNet,#hRoad,#hStop){display:none}
+  body.nav #hudB .hudbtns #hStop,body.nav #hudB .hudbtns #hRoad{grid-column:span 2}
+}
+body.nav .hudseg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+body.nav .hudalert{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px;padding:7px 10px}
+body.nav .hudalert:not(.prox){white-space:normal}
+body.nav .turn{padding:6px 12px;margin-bottom:6px}
+body.nav .leaflet-control-attribution{font-size:10px;line-height:1.3;opacity:.8}
+body.nav .leaflet-control-zoom{display:none}
+#toast{width:max-content}
+body.nav #toast{bottom:auto;top:calc(var(--top) + 60px)}
+@media (orientation: landscape) and (max-height: 600px){body.nav #toast{top:8px;left:calc(50% - 60px);max-width:60vw}}
+
+.offbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.offbtns button{min-height:60px;border:0;border-radius:12px;font-weight:700;font-size:18px;color:#fff;background:#1c7ed6;box-shadow:0 2px 10px #0005}.offbtns #hOffNew{background:#2b8a3e}
+#crash{position:fixed;inset:0;z-index:3000;background:#a51111;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center;overflow:auto}
+#crash h2{font-size:34px;margin:0}#crash p{font-size:19px;max-width:520px;margin:0}#crN{font:700 84px/1 "Barlow Condensed",sans-serif}
+#crash button,#crash a{border:0;border-radius:14px;min-height:56px;padding:0 18px;font-weight:700;font-size:18px;background:#ffffff2e;color:#fff;display:grid;place-items:center;text-decoration:none}
+#crash #crOk{background:#fff;color:#111;min-height:96px;width:min(480px,100%);font-size:28px}#crash .row{justify-content:center}
+.warnbox ul{margin:4px 0 6px;padding-left:20px}.warnbox .link,.notebox .link{min-height:32px;padding:0 4px;font:inherit}
+@media (orientation: landscape) and (max-height: 600px){#crN{font-size:44px}#crash h2{font-size:24px}#crash #crOk{min-height:64px}.offbtns button{min-height:50px;font-size:16px}}
+body.off #hTurn{display:none}

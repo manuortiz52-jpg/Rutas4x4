@@ -11,9 +11,9 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="app.css?v=15">
+<link rel="stylesheet" href="app.css?v=17">
 </head>
 <body>
 <header id="top">
@@ -45,6 +45,7 @@
   <div id="hTurn" class="turn"><svg id="hArrow" viewBox="0 0 24 24"></svg><div><b id="hTDist">–</b><span id="hTTxt"></span></div></div>
   <div id="hAlert" class="hudalert" hidden></div>
   <div id="hProx" class="hudalert prox" hidden></div>
+  <div id="hOff" class="offbtns" hidden><button id="hOffBack">Volver a la ruta</button><button id="hOffNew">Recalcular</button></div>
 </div>
 <div id="hudB" hidden>
   <div id="hRec" class="hudrec">Grabando</div>
@@ -55,7 +56,7 @@
     <div><small>Recorrido</small><b id="hDone">0 km</b></div>
   </div>
   <div id="hSeg" class="hudseg"></div>
-  <div class="hudbtns"><button id="hFollow" class="on">Seguir</button><button id="hHead">Rumbo</button><button id="hPause">Pausa</button><button id="hBack">Volver</button><button id="hVoice">Voz</button><button id="hSim">Simular</button><button id="hSos" class="danger">SOS</button><button id="hStop" class="danger">Terminar</button><button id="hMore">Más</button></div>
+  <div class="hudbtns"><button id="hBack">Volver</button><button id="hPause">Pausa</button><button id="hSos" class="danger">SOS</button><button id="hMore">Más</button><button id="hFollow" class="on">Seguir</button><button id="hHead">Rumbo</button><button id="hVoice">Voz</button><button id="hNet">Caminos</button><button id="hRoad">A carretera</button><button id="hStop" class="danger">Terminar</button></div>
 </div>
 
 <div id="dl" hidden><div id="dlFrame"></div><div id="dlBar" class="card"></div></div>
@@ -86,11 +87,12 @@
 </nav>
 
 <div id="modal" hidden><div class="box"><div id="mBody"></div><div class="mBtns" id="mBtns"></div></div></div>
+<div id="crash" role="alertdialog" aria-labelledby="crT" hidden><h2 id="crT">¿Estás bien?</h2><div id="crN">60</div><p id="crTxt"></p><button id="crOk">Estoy bien</button><div class="row"><button id="crNow">Avisar ya al grupo</button><a href="tel:112">Llamar al 112</a><a id="crSms" href="sms:">SMS con mi posición</a></div></div>
 <div id="toast" hidden></div>
 
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/leaflet-rotate.js"></script>
 <script src="vendor/mqtt.min.js"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
