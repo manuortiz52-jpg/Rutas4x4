@@ -3,7 +3,7 @@
 App web (instalable en el móvil y usable sin conexión) para planificar y seguir rutas 4x4 por pistas de España y Portugal.
 
 - Tramos por dificultad: verde, naranja, rojo y negro, con vadeos, barro, piedra y pendientes.
-- Caminos en morado (prohibido con prueba concreta: señal, barrera, cortafuegos o parque nacional) y en amarillo (a revisar: depende de la pista y de la regla de cada comunidad). Las pistas que marques como abiertas quedan guardadas.
+- Caminos en morado (prohibido con prueba concreta: señal, barrera, cortafuegos, parque nacional o vía pecuaria oficial) y en amarillo (a revisar: depende de la pista y de la regla de cada comunidad). Las pistas que marques como abiertas quedan guardadas.
 - GPS en ruta y grabación de recorridos que se guarda sola (si el móvil cierra la app, se recupera al abrirla), con pausa, botón «Volver» para regresar por tu propio track y exportación a GPX con hora y altitud.
 - Seguir cualquier ruta o salida grabada, también al revés.
 - Avisos por voz y vibración al acercarte a cruces con caminos prohibidos, barreras y espacios protegidos, aunque no sigas ninguna ruta.
@@ -22,6 +22,14 @@ Los datos de OpenStreetMap pueden estar incompletos: manda siempre la señalizac
 - **Vados y cuestas** de más del 15 % se avisan antes de llegar, si están en los datos del mapa.
 - **Golpe o vuelco** (se activa en Ajustes): cuenta atrás de 60 s y aviso al grupo en directo. Una app web no puede llamar ni enviar SMS sola, y solo funciona con la app abierta.
 - **Depósito:** con capacidad, consumo y nivel en Vehículo, cada ruta dice si te llega (25 % de margen más un 8 % del depósito).
+
+## Vías pecuarias
+
+La carpeta `vp/` trae unos 120.000 km de vías pecuarias oficiales, en hojas de 1° × 1° (unos 4 MB comprimidas). La app las guarda enteras en el móvil la primera vez que se abre con conexión, las dibuja en marrón discontinuo y las compara con cada pista: si va por una vía clasificada, morado; si solo va en parte o la vía está sin clasificar, amarillo; si la cruza, nada.
+
+- **Fuentes:** Red General de Vías Pecuarias 2024, © Ministerio para la Transición Ecológica y el Reto Demográfico. ©Junta de Castilla y León (datos gratuitos en www.jcyl.es, sin validez jurídica). Junta de Comunidades de Castilla-La Mancha (a título informativo).
+- **Sin datos:** Galicia, Asturias, Cantabria, País Vasco, Illes Balears, Canarias y casi toda Zamora. Portugal no está incluido.
+- **Actualizar:** `tools/vias_pecuarias.py` explica qué archivos hacen falta. Sube el tercer argumento (versión de los datos) para que los móviles los vuelvan a descargar.
 
 ## Pruebas
 
