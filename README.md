@@ -13,6 +13,16 @@ App web (instalable en el móvil y usable sin conexión) para planificar y segui
 
 Los datos de OpenStreetMap pueden estar incompletos: manda siempre la señalización del terreno.
 
+## Navegación, normativa y seguridad
+
+- **Fuera de ruta:** elige «Volver a la ruta» (línea azul hasta el trazado) o «Recalcular» (nuevo recorrido hacia delante por caminos permitidos).
+- **A carretera** (en «Más»): lleva a la carretera más cercana por caminos permitidos. Púlsalo otra vez para retomar la ruta.
+- **Buscar desvío legal:** en rutas con tramos prohibidos, propone una copia que los evita. La original no cambia.
+- **A revisar:** separa los tramos con un motivo concreto de los que solo tienen la regla general de la comunidad (puntos amarillos pequeños en el mapa).
+- **Vados y cuestas** de más del 15 % se avisan antes de llegar, si están en los datos del mapa.
+- **Golpe o vuelco** (se activa en Ajustes): cuenta atrás de 60 s y aviso al grupo en directo. Una app web no puede llamar ni enviar SMS sola, y solo funciona con la app abierta.
+- **Depósito:** con capacidad, consumo y nivel en Vehículo, cada ruta dice si te llega (25 % de margen más un 8 % del depósito).
+
 ## Pruebas
 
 `npm i --no-save playwright && node tests/regresion.js` abre la app con tamaño de iPhone y GPS simulado y comprueba SOS, grabación, navegación, normativa, modo sin conexión y actualización.

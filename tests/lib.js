@@ -14,6 +14,7 @@ exports.open=async(url,o={})=>{ browser ||= await chromium.launch(); const {defa
     Object.defineProperty(navigator,'geolocation',{configurable:true,value:{watchPosition(ok,er){__w.set(++n,{ok,er});return n},clearWatch(i){__w.delete(i)},getCurrentPosition(ok,er){ __one?ok({coords:__one}):er&&er({code:3}) }}});
     window.__fix=(la,lo,sp=8,acc=8,hd=null,al=900)=>{ off+=2500; for (const w of [...__w.values()]) w.ok({coords:{latitude:la,longitude:lo,speed:sp,accuracy:acc,heading:hd,altitude:al}}); };
     window.__run=P=>{ for (const q of P) __fix(...q); }; window.__gerr=c=>{ for (const w of __w.values()) w.er({code:c}); };
+    if (window.DeviceMotionEvent) DeviceMotionEvent.requestPermission=async()=>window.__motion||'granted';
     speechSynthesis.speak=u=>{ __say.push(u.text); };
     if (S && !localStorage.getItem('r4x4.v1')) localStorage.setItem('r4x4.v1',JSON.stringify(S)); },
     {intro:1,tipScreen:1,view:{c:[40.005,-3],z:13},settings:{voice:true,name:'M'},...(o.state||{})});

@@ -136,7 +136,7 @@ const RANK={ok:0, restr:1, no:2}; const NODEUSE=new Map();
 /* Morado ('no') solo con prueba concreta: señal en OSM, barrera en el propio camino, cortafuegos señalado o parque nacional.
    Amarillo ('restr') = a revisar: reglas generales, nombres, cancelas. Las notas informan sin cambiar el color. */
 function legalFull(w){ const t=w.t, c=w.c0, hw=t.highway; const base=legalOf(t); const reasons=[], notes=[]; let s='ok';
-  const add=(lv,why,src)=>{ reasons.push({lv,why,src}); if (RANK[lv]>RANK[s]) s=lv; };
+  const add=(lv,why,src,gen)=>{ reasons.push({lv,why,src,gen:!!gen}); if (RANK[lv]>RANK[s]) s=lv; };
   const acc = accessOf(t), explicit = !!acc, yes = acc?.s==='ok';
   if (base.s!=='ok' || base.why) add(base.s, base.why, 'Señalizado en OpenStreetMap ('+base.tag+')');
   for (let i=0;i<w.n.length;i++){ const id=w.n[i], b=NET.barriers.get(id); if (!b) continue; const bt=b.t.barrier; const ba=accessOf(b.t)?.s;
@@ -157,18 +157,18 @@ function legalFull(w){ const t=w.t, c=w.c0, hw=t.highway; const base=legalOf(t);
     if (!R) notes.push(w.reg===undefined||w.reg===''?'Vuelve a cargar esta zona para aplicar la normativa de su comunidad':'');
     else {
       const wd=parseFloat(t.width||t.est_width);
-      if (!yes && !explicit && R.d!=='ok' && !(R.okW && wd>=R.okW)) add('restr', R.why, R.law+' ('+R.n+')'+(R.v?'':' · regla sin contrastar con el boletín oficial'));
+      if (!yes && !explicit && R.d!=='ok' && !(R.okW && wd>=R.okW)) add('restr', R.why, R.law+' ('+R.n+')'+(R.v?'':' · regla sin contrastar con el boletín oficial'), true);
       if (R.minW && !yes){ if (wd && wd<R.minW) add('restr', 'Pista de '+wd+' m: en '+R.n+' las de menos de '+R.minW+' m solo si están señalizadas como abiertas', R.law);
-        else if (!wd && R.minW>=4) add('restr', 'En '+R.n+' las pistas de menos de 4 m solo están abiertas si lo señalizan; esta no tiene el ancho en el mapa', R.law); }
+        else if (!wd && R.minW>=4) add('restr', 'En '+R.n+' las pistas de menos de 4 m solo están abiertas si lo señalizan; esta no tiene el ancho en el mapa', R.law, true); }
       if (R.group) notes.push(R.group);
       const md=(new Date().getMonth()+1)*100+new Date().getDate();
       if (R.note && md>=R.note[0] && md<=R.note[1]) notes.push(R.note[2]);
-      if (R.fireR && md>=R.fireR[0] && md<=R.fireR[1]) add('restr', R.fireR[2], R.law);
+      if (R.fireR && md>=R.fireR[0] && md<=R.fireR[1]) add('restr', R.fireR[2], R.law, true);
     }
     if (w.regB) notes.push('Cerca del límite con '+w.regB+': la comunidad puede ser otra');
   }
-  const main = reasons.filter(r=>r.lv===s)[0];
-  return {s, why: main ? main.why : '', tag: base.tag, reasons, notes:notes.filter(Boolean), reg:w.reg||''};
+  const top = reasons.filter(r=>r.lv===s), main = top.find(r=>!r.gen) || top[0];  // manda el indicio concreto sobre la regla general
+  return {s, gen: s==='restr' && top.every(r=>r.gen), why: main ? main.why : '', tag: base.tag, reasons, notes:notes.filter(Boolean), reg:w.reg||''};
 }
 function classify(t){
   const hw = t.highway, surf = t.surface || '';
@@ -276,24 +276,33 @@ function wFactor(w){ const c=w.c, st=S.settings;
   if (c.legal.s==='no' && st.legal==='evitar') return Infinity;
   if (c.lv > st.maxLv) return Infinity;
   let f = c.asph ? (st.preferTracks ? 1.7 : 1) : 1 + (c.lv<0 ? .35 : c.lv*.25);
-  if (c.legal.s==='restr') f *= st.legal==='evitar' ? 1.3 : 1.1;
+  if (c.legal.s==='restr') f *= st.legal==='evitar' && !c.legal.gen ? 1.3 : 1.1;
   if (c.legal.s==='no') f *= 1.5;
   return f; }
-function astar(s, t){
-  const goal = NET.nodes.get(t); const g=new Map([[s,0]]), prev=new Map(); const open=[[dist(NET.nodes.get(s),goal), s]];
+// Con isGoal busca el destino más cercano que cumpla la condición (por ejemplo, cualquier carretera)
+function astar(s, t, isGoal){
+  const goal = NET.nodes.get(t), est = isGoal ? ()=>0 : id=>dist(NET.nodes.get(id), goal); const g=new Map([[s,0]]), prev=new Map(); const open=[[est(s), s]];
   const push = x => { open.push(x); let i=open.length-1; while(i){ const p=(i-1)>>1; if(open[p][0]<=open[i][0]) break; [open[p],open[i]]=[open[i],open[p]]; i=p; } };
   const pop = () => { const top=open[0], last=open.pop(); if(open.length){ open[0]=last; let i=0; for(;;){ const l=2*i+1, r=l+1; let m=i;
         if(l<open.length&&open[l][0]<open[m][0])m=l; if(r<open.length&&open[r][0]<open[m][0])m=r; if(m===i)break; [open[m],open[i]]=[open[i],open[m]]; i=m; } } return top; };
   let n=0;
   while (open.length && n++ < 400000) {
-    const [, u] = pop(); if (u===t) break; const gu=g.get(u);
+    const [, u] = pop(); if (isGoal ? isGoal(u) : u===t){ t=u; break; } const gu=g.get(u);
     for (const e of NET.adj.get(u)||[]) { const f=wFactor(NET.ways.get(e.w)); if (f===Infinity) continue;
-      const ng = gu + e.d*f; if (ng < (g.get(e.to) ?? Infinity)) { g.set(e.to, ng); prev.set(e.to, [u, e.w]); push([ng + dist(NET.nodes.get(e.to), goal), e.to]); } }
+      const ng = gu + e.d*f; if (ng < (g.get(e.to) ?? Infinity)) { g.set(e.to, ng); prev.set(e.to, [u, e.w]); push([ng + est(e.to), e.to]); } }
   }
-  if (!prev.has(t) && s!==t) return null;
+  if (t==null || (!prev.has(t) && s!==t)) return null;
   const path=[]; let cur=t; while (cur!==s){ const [p,w]=prev.get(cur); path.push([cur,w]); cur=p; } path.reverse();
   return path; }
 
+const legally = fn => { const k=S.settings.legal; S.settings.legal='evitar'; try { return fn(); } finally { S.settings.legal=k; } };
+const pathLen = g => { let m=0; for (let i=1;i<g.length;i++) m+=dist(g[i-1],g[i]); return m; };
+// Desde dónde empezar a buscar: los dos extremos del tramo de pista en el que estás (así no te hace retroceder), o el nodo más cercano
+function startNodes(p, max){ let b=null, bd=40; for (const [wid,i] of nearby(p,1,NET.sgrid)){ const w=NET.ways.get(wid); if (wFactor(w)===Infinity) continue; const d=segDist(p,w.g[i-1],w.g[i]); if (d<bd){ bd=d; b={w,i}; } }
+  if (b) return [b.w.n[b.i-1], b.w.n[b.i]].filter(id=>NET.nodes.has(id)); const s=snap(p); return s && s.d<=max ? [s.id] : []; }
+// Camino permitido entre dos puntos por las pistas cargadas (coordenadas), o null
+function legalPath(a, b, maxSnap=80){ return legally(()=>{ const sa=snap(a), sb=snap(b); if (!sa || !sb || sa.d>maxSnap || sb.d>maxSnap) return null; if (sa.id===sb.id) return [NET.nodes.get(sa.id)];
+  const q=astar(sa.id, sb.id); return q && [NET.nodes.get(sa.id), ...q.map(([n])=>NET.nodes.get(n))]; }); }
 const LEGS=new Map();
 function buildRoute(r){
   const g=[], ew=[]; r.wpIdx=[];
@@ -337,20 +346,20 @@ function analyze(r, matchAll){
   applySlope(r);
   r.stats = stats(r);
 }
-function stats(r){ const s={total:0, lv:[0,0,0,0], asph:0, unk:0, none:0, ban:0, restr:0, fords:0, mud:0, h:0};
+function stats(r){ const s={total:0, lv:[0,0,0,0], asph:0, unk:0, none:0, ban:0, restr:0, gen:0, fords:0, mud:0, h:0};
   for (const x of r.segs){ s.total+=x.m;
     if (x.lv===-2) { s.none+=x.m; s.h+=x.m/1000/15; }
     else if (x.asph) { s.asph+=x.m; s.h+=x.m/1000/50; }
     else if (x.lv<0) { s.unk+=x.m; s.h+=x.m/1000/15; }
     else { s.lv[x.lv]+=x.m; s.h+=x.m/1000/LV[x.lv].kmh; }
-    if (x.legal.s==='no') s.ban+=x.m; if (x.legal.s==='restr') s.restr+=x.m;
+    if (x.legal.s==='no') s.ban+=x.m; if (x.legal.s==='restr'){ s.restr+=x.m; if (x.legal.gen) s.gen+=x.m; }
     if (x.fordTag) s.fords++; if (x.feat.some(f=>f.startsWith('Barro'))) s.mud+=x.m; }
   s.fords = Math.max(s.fords, (r.fordPts||[]).length);
   return s; }
 const segColor = x => x.lv===-2 ? UNK : x.asph ? ASPH : x.lv<0 ? UNK : LV[x.lv].c;
 const segLabel = x => x.gap ? 'Hueco en la grabación' : x.lv===-2 ? 'Sin datos de la red' : x.asph ? 'Asfalto' : x.lv<0 ? 'Pista sin clasificar' : LV[x.lv].n+' · '+LV[x.lv].d;
 
-const VERSION='16';
+const VERSION='17';
 /* ---------- Mapa ---------- */
 const IGN = (layer, set, fmt) => `https://www.ign.es/wmts/${set}?service=WMTS&request=GetTile&version=1.0.0&layer=${layer}&style=default&tilematrixset=GoogleMapsCompatible&tilematrix={z}&tilerow={y}&tilecol={x}&format=${fmt}`;
 const BASES = {
@@ -406,6 +415,7 @@ function drawNet(){
   for (const w of ways){ const c=w.c; const col = c.lv<0 ? UNK : LV[c.lv].c;
     netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:col, weight:c.lv===3?W+1:W, opacity:1, dashArray:c.lv<0?(W*1.5)+' '+(W*1.5):null}).bindPopup(()=>wayPopup(w)));
     if (c.legal.s==='no') netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:BAN, weight:W+3, opacity:1, dashArray:'2 '+(W*2.2), lineCap:'round'}).bindPopup(()=>wayPopup(w)));
+    else if (c.legal.gen) netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:DUD, weight:Math.max(2,W*.45), opacity:.9, dashArray:'1 '+(W*2.4), lineCap:'round', interactive:false})); // solo la regla general: puntos pequeños que dejan ver la dificultad
     else if (c.legal.s==='restr'){ netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:'#1f1a15', weight:W+4, opacity:.85, dashArray:'2 '+(W*2.4), lineCap:'round', interactive:false}));
       netLayer.addLayer(L.polyline(w.g, {renderer:rNet, color:DUD, weight:W+1, opacity:1, dashArray:'2 '+(W*2.4), lineCap:'round'}).bindPopup(()=>wayPopup(w))); }
   }
@@ -536,7 +546,7 @@ function drawRoute(r){ setTimeout(goUpd,0); routeLayer.clearLayers(); wpLayer.cl
   for (const x of r.segs||[]){ const pts=g.slice(x.i0, x.i1+1);
     routeLayer.addLayer(L.polyline(pts, {color:'#fff', weight:11, opacity:.9}));
     routeLayer.addLayer(L.polyline(pts, {color:segColor(x), weight:7, dashArray:x.lv===-2?'8 8':null}).bindPopup(()=>tramoHtml(x)));
-    if (x.legal.s!=='ok' && x.legal.s!=='?') routeLayer.addLayer(L.polyline(pts, {color:x.legal.s==='no'?BAN:DUD, weight:12, opacity:x.legal.s==='no'?.5:.7, dashArray:'2 12', lineCap:'round'})); }
+    if (x.legal.s!=='ok' && x.legal.s!=='?' && !x.legal.gen) routeLayer.addLayer(L.polyline(pts, {color:x.legal.s==='no'?BAN:DUD, weight:12, opacity:x.legal.s==='no'?.5:.7, dashArray:'2 12', lineCap:'round'})); }
   if (!(r.segs||[]).length && g.length>1) routeLayer.addLayer(L.polyline(g, {color:UNK, weight:6}));
   if (r.source==='plan' || draft===r) r.wps.forEach((w,i)=>{
     const m=L.marker([w.lat,w.lng], {draggable: draft===r, icon:L.divIcon({className:'', html:`<div class="wp${w.stage?' stage':''}">${i+1}</div>`, iconSize:[26,26]})}).addTo(wpLayer);
@@ -604,15 +614,43 @@ function importCode(code){ try { const o=JSON.parse(decodeURIComponent(escape(at
   } catch { toast('El código no es válido'); } }
 
 /* ---------- Panel Rutas ---------- */
+// Explica por qué hay tramos «a revisar»: separa los indicios concretos de la regla general de la comunidad
+function restrHtml(r, s){ const g=new Map(); (r.segs||[]).forEach((x,i)=>{ if (x.legal.s!=='restr') return; const k=x.legal.why, o=g.get(k)||{m:0, gen:x.legal.gen, i, top:0}; o.m+=x.m; if (x.m>o.top){ o.top=x.m; o.i=i; } g.set(k,o); });
+  const row=gen=>[...g].filter(([,o])=>!!o.gen===gen).sort((a,b)=>b[1].m-a[1].m).map(([k,o])=>`<li><b>${fmtKm(o.m)}</b>: ${esc(k)}. <button class="link" data-zoomseg="${o.i}">Ver</button></li>`).join('');
+  const c=row(false), d=row(true);
+  return `<div class="warnbox dud"><b>${fmtKm(s.restr)} a revisar</b>${c?`<br>Con un motivo concreto para dudar. Compruébalos antes de ir:<ul>${c}</ul>`:''}${d?`${c?'':'<br>'}Sin ningún dato propio; solo se aplica la regla general de la comunidad. Suele bastar con mirar la señal de la entrada:<ul>${d}</ul>`:''}</div>`; }
+function hardHtml(r){ let b=-1; (r.segs||[]).forEach((x,i)=>{ if (!x.asph && x.lv>=1 && (b<0 || x.lv>r.segs[b].lv || (x.lv===r.segs[b].lv && x.m>r.segs[b].m))) b=i; }); if (b<0) return '';
+  const x=r.segs[b], at=r.segs.slice(0,b).reduce((a,y)=>a+y.m,0); return `<div class="notebox"><b>Tramo más difícil:</b> ${esc(segLabel(x))}, ${fmtKm(x.m)} en el km ${(at/1000).toFixed(1)}${x.feat.length?' · '+x.feat.map(esc).join(' · '):''}. <button class="link" data-zoomseg="${b}">Ver</button></div>`; }
+/* Desvío legal: cambia cada tramo prohibido por el camino permitido más corto. No toca la ruta original. */
+function legalDetour(r){ const g=r.geom, c=cum(g), grp=[]; for (const x of r.segs||[]) if (x.legal.s==='no'){ const l=grp.at(-1); if (l && c[x.i0]-c[l.b]<150) l.b=x.i1; else grp.push({a:x.i0, b:x.i1}); }
+  let out=[], at=0, ok=0; const left=[];
+  for (const q of grp){ let best=null;
+    for (const m of [20,120,400,1000]){ let i=q.a, j=q.b; while (i>at && c[q.a]-c[i]<m) i--; while (j<g.length-1 && c[j]-c[q.b]<m) j++;
+      const p=legalPath(g[i], g[j]); if (p){ best={i, j, p}; break; } }
+    if (!best || pathLen(best.p)>Math.max(25000, (c[best.j]-c[best.i])*12)){ left.push(q); continue; }
+    out.push(...g.slice(at, best.i+1), ...best.p); at=best.j; ok++; }
+  out.push(...g.slice(at)); out=out.filter((p,i)=>!i || dist(p,out[i-1])>.5);
+  const n={id:uid(), name:(r.name||'Ruta')+' (desvío legal)', type:r.type||'dia', source:'gpx', wps:[{lat:out[0][0],lng:out[0][1]},{lat:out.at(-1)[0],lng:out.at(-1)[1]}], geom:out, created:today()};
+  analyze(n, true); return {n, ok, left:left.length, groups:grp.length}; }
+async function detourDialog(r){ toast('Buscando un desvío legal…', 1500); await new Promise(z=>setTimeout(z,60)); const d=legalDetour(r), a=r.stats, b=d.n.stats;
+  if (!d.ok) return modal('<h3>Sin desvío legal</h3><p>No he encontrado un camino permitido que evite los tramos prohibidos con las pistas cargadas. Prueba a cargar una zona más grande alrededor o cambia la ruta.</p>', [['Cerrar',null]]);
+  const dk=b.total-a.total; const x=await modal(`<h3>Desvío legal</h3><p>Evita ${d.ok} de ${d.groups} zona${d.groups>1?'s':''} prohibida${d.groups>1?'s':''}. La ruta queda en <b>${fmtKm(b.total)}</b> (${dk>=0?'+':'−'}${fmtKm(Math.abs(dk))}).</p>
+    ${b.ban>1?`<div class="warnbox"><b>Todavía quedan ${fmtKm(b.ban)} prohibidos</b> sin alternativa en las pistas cargadas.</div>`:'<div class="okbox">Sin prohibiciones conocidas en los datos del mapa.</div>'}
+    ${b.restr?`<p><small>${fmtKm(b.restr)} siguen a revisar.</small></p>`:''}<p><small>Se guarda como ruta nueva. La original no cambia.</small></p>`, [['Cancelar',null],['Guardar desvío',1,'pri']]);
+  if (!x) return; S.routes.unshift(d.n); S.active=d.n.id; save(); drawRoute(d.n); map.fitBounds(L.latLngBounds(d.n.geom),{padding:[30,30]}); renderRutas(); calcSlope(d.n, true); }
+async function checkRoute(r){ if (!navigator.onLine) return toast('Necesitas conexión para cargar las pistas de la ruta', 3000, true); const ch=routeChunks(r.geom); let ok=0;
+  for (let i=0;i<ch.length;i++){ toast(`Cargando pistas y normativa de la ruta (${i+1} de ${ch.length})…`, 120000, true); const {data}=await fetchZone(ch[i]); if (data){ ingest(data); await storeZone(data, ch[i]); ok++; } }
+  drawNet(); analyze(r, r.source!=='plan'); save(); drawRoute(activeRoute()); renderRutas(); toast(ok===ch.length?'Ruta comprobada':ok?'Ruta comprobada a medias: parte de los datos no ha cargado':'No se han podido cargar las pistas. Prueba más tarde.', 5000, true); }
 function statsHtml(r){ const s=r.stats||stats(r); const T=s.total||1;
   const parts=[[s.lv[0],LV[0].c],[s.lv[1],LV[1].c],[s.lv[2],LV[2].c],[s.lv[3],LV[3].c],[s.asph,ASPH],[s.unk+s.none,UNK]];
   let h = `<div class="stats"><div><b>${fmtKm(s.total)}</b><small>Distancia</small></div><div><b>${fmtH(s.h)}</b><small>Tiempo estimado</small></div><div><b>${s.fords}</b><small>Vadeos</small></div><div><b>${fmtKm(s.mud)}</b><small>Con barro</small></div></div>
   <div class="bar">${parts.map(([m,c])=>m?`<i style="width:${(m/T*100).toFixed(1)}%;background:${c}"></i>`:'').join('')}</div>
   <div class="row" style="font-size:14px;gap:4px 12px">${LV.map((l,i)=>s.lv[i]?`<span><b style="color:${l.c===LV[3].c?'inherit':l.c}">${l.n}</b> ${fmtKm(s.lv[i])}</span>`:'').join('')}${s.asph?`<span>Asfalto ${fmtKm(s.asph)}</span>`:''}${s.unk+s.none?`<span>Sin datos ${fmtKm(s.unk+s.none)}</span>`:''}</div>`;
   if (s.ban) h += `<div class="warnbox"><b>${fmtKm(s.ban)} con prohibición de circular.</b> ${S.settings.legal==='evitar'?'No se ha encontrado alternativa legal para esos tramos: cambia los puntos de paso.':'Activa “Evitar” en Ajustes o mueve los puntos para buscar alternativa.'}</div>`;
-  if (s.restr) h += `<div class="warnbox dud"><b>${fmtKm(s.restr)} a revisar</b> (amarillo): pueden estar abiertas o no según la pista. Mira la señal al llegar y, si está abierta, márcalo en la pista.</div>`;
+  if (s.restr) h += restrHtml(r, s);
   if (r.areas?.length) h += `<div class="notebox">Atraviesa ${r.areas.map(a=>'<b>'+esc(a.kind+': '+a.name)+'</b>').join(', ')}. Algunos espacios protegidos regulan el paso en su plan de gestión: respeta la señalización.</div>`;
-  if (s.none) h += `<div class="warnbox" style="border-color:${UNK}">Hay ${fmtKm(s.none)} en línea recta sin datos de pistas. Carga la zona para que la ruta siga los caminos.</div>`;
+  h += hardHtml(r) + (r.id ? fuelHtml(r) : '');
+  if (s.none) h += `<div class="warnbox" style="border-color:${UNK}">${r.source==='plan'?`Hay ${fmtKm(s.none)} en línea recta sin datos de pistas. Carga la zona para que la ruta siga los caminos.`:`Hay ${fmtKm(s.none)} sin datos de pistas: ahí no se puede saber si está permitido pasar.`}</div>`;
   if (!s.ban && !s.restr && s.total && !s.none) h += `<div class="okbox">Sin prohibiciones conocidas en los datos del mapa. Respeta siempre las señales en el terreno.</div>`;
   return h; }
 function stagesHtml(r){ if (r.type==='dia' || !r.wpIdx) return '';
@@ -638,6 +676,7 @@ function renderRutas(){
     ${statsHtml(draft)}${profileHtml(draft)}${stagesHtml(draft)}${tramosHtml(draft)}`}`; }
   else if (r){ h += `<div class="row"><button class="btn sm" id="rBack">← Mis rutas</button></div><h2>${esc(r.name)}</h2><small>${esc(TYPES[r.type]||'')} · ${r.source==='gpx'?'Importada':r.source==='track'?'Grabada con GPS':'Planificada'} · ${esc(r.created)}</small>
     <div class="row" style="margin-top:8px"><button class="btn pri" id="rNav">Navegar</button><button class="btn" id="rNavRev">Seguir al revés</button><button class="btn" id="rSim">Simular</button><button class="btn" id="rOff">Descargar mapa de la ruta</button>${r.source==='plan'?'<button class="btn" id="rEdit">Editar</button>':''}<button class="btn" id="rGpx">Enviar a otra app (GPX)</button><button class="btn" id="rKml">KML</button><button class="btn" id="rShare">Copiar código</button>${S.live.code?'<button class="btn" id="rGroup">Enviar al grupo</button>':''}<button class="btn danger" id="rDel">Borrar</button></div>
+    ${r.stats?.ban>1?'<button class="btn pri" id="rLegal">Buscar desvío legal</button> ':''}${r.source!=='plan' && r.stats && r.stats.none>Math.max(300,r.stats.total*.05)?'<button class="btn" id="rCheck">Comprobar normativa de la ruta</button>':''}
     ${statsHtml(r)}${profileHtml(r)}${stagesHtml(r)}${tramosHtml(r)}`; }
   else { h += `<h2>Rutas</h2><div class="row"><button class="btn pri" id="rNew">Nueva ruta</button><label class="btn" style="display:grid;place-items:center">Importar GPX o KML<input type="file" id="rFile" ${IOS?'':'accept=".gpx,.kml,.xml,application/gpx+xml,application/vnd.google-earth.kml+xml"'} hidden></label><button class="btn" id="rPaste">Pegar código</button><button class="btn" id="rSuggest">Sugerir circular</button></div>
     <div class="list card">${S.routes.length?S.routes.map(x=>{ const s=x.stats||{total:0,lv:[0,0,0,0]}; const T=s.total||1;
@@ -677,6 +716,9 @@ document.querySelector('.pane[data-p=rutas]').addEventListener('click', async e=
   if (id==='rNav') startNav(r);
   if (id==='rNavRev') startNav(reversedRoute(r));
   if (id==='rSim') startNav(r, null, true);
+  if (id==='rLegal') return detourDialog(r);
+  if (id==='rCheck') return checkRoute(r);
+  if (id==='rFuel') return openTab('vehiculo');
   if (id==='rOff') offRoute(r);
 });
 document.querySelector('.pane[data-p=rutas]').addEventListener('input', e=>{ if (e.target.id==='rName' && draft) draft.name=e.target.value; });
@@ -703,13 +745,39 @@ function computeTurns(r){ const g=r.geom, c=NV.c, out=[]; if (g.length<3) return
     out.push({i, m, dir, txt, name:nm}); }
   out.push({i:g.length-1, m:c.at(-1), dir:'end', txt:'Llegada al destino', name:''});
   return out; }
+// Vados y cuestas de la ruta, con su distancia desde el inicio
+function routeMarks(r){ const c=cum(r.geom), o=[]; for (const f of r.fordPts||[]){ let last=-1e9; for (let i=1;i<r.geom.length;i++) if (segDist(f,r.geom[i-1],r.geom[i])<20 && c[i-1]-last>300){ last=c[i-1]+dist(r.geom[i-1],f); o.push({m:last, t:'vadeo. Comprueba la profundidad a pie', s:'vadeo', k:'ford'}); } }
+  for (const x of r.segs||[]) if (x.fordTag && !o.some(q=>q.k==='ford' && Math.abs(q.m-c[x.i0])<150)) o.push({m:c[x.i0], t:'vadeo. Comprueba la profundidad a pie', s:'vadeo', k:'ford'});
+  const e=r.elev; if (e && e.n===r.geom.length){ let last=-1e9; for (let k=1;k<e.i.length;k++){ const a=c[e.i[k-1]], d=c[e.i[k]]-a; if (d<60) continue; const p=(e.z[k]-e.z[k-1])/d*100; if (Math.abs(p)<15) continue; if (a-last>250) o.push({m:a, t:`${p>0?'subida':'bajada'} fuerte, del ${Math.round(Math.abs(p))} por ciento`, s:`${p>0?'subida':'bajada'} fuerte (~${Math.round(Math.abs(p))}%)`, k:'steep'}); last=c[e.i[k]]; } }
+  return o.sort((a,b)=>a.m-b.m); }
+function markCheck(m){ for (const q of NV.marks||[]){ const d=q.m-m; if (d<15) continue; if (d>300) break; if (q.said) continue; q.said=true; proxAlert('m'+Math.round(q.m), `A ${fmtD(d)}, ${q.t}.`, q.k==='ford'?'info':'warn', 6e4, `A ${fmtD(d)}: ${q.s}`); } }
+/* Fuera de ruta: volver al trazado o recalcular hacia delante */
+function offUi(on){ $('#hOff').hidden=!on; document.body.classList.toggle('off', !!on); }
+function reroute(){ const r=NV.route, p=NV.last; if (!r || !p) return; if (!NET.ways.size) return toast('Sin pistas cargadas no puedo recalcular. Sigue la línea hacia la ruta.', 4000, true);
+  const c=NV.c, from=legally(()=>startNodes(p, 400)); let m0=c[NV.idx-1], bd=Infinity; for (let i=NV.idx;i<r.geom.length;i++){ if (c[i]>m0+3000 && bd<1500) break; const d=dist(p,r.geom[i]); if (d<bd){ bd=d; m0=c[i]; } }
+  let best=null; for (const id of from) for (const d of [300,700,1500,3000,5000,8000]){ let j=NV.idx; while (j<r.geom.length-1 && c[j]<m0+d) j++; const s0=NET.nodes.get(id), q=legalPath(s0, r.geom[j]); if (!q || !q.length) continue;
+      const g=[p,...q], h=brg(p, ptAt(g, cum(g), 60)), back=Math.abs(((h-NV.head+540)%360)-180)>120, cost=pathLen(g)+(c.at(-1)-c[j])+(back?3000:0); if (!best || cost<best.cost) best={cost, q, j}; if (j===r.geom.length-1) break; }
+  if (!best) return toast('No encuentro otro camino permitido hacia delante. Pulsa «Volver a la ruta».', 5000, true);
+  const g=[p, ...best.q, ...r.geom.slice(best.j)].filter((x,i,a)=>!i || dist(x,a[i-1])>.5); const n={id:r.id, name:r.name, type:r.type, source:'gpx', wps:r.wps||[], geom:g, created:r.created}; analyze(n,true);
+  setNavRoute(n); speak('Ruta recalculada. Quedan '+fmtKm(pathLen(g)), true); toast('Ruta recalculada', 2500, true); if (NV.lastRaw) onPos(NV.lastRaw); }
+/* Salir a carretera: el camino permitido más corto hasta una carretera */
+const ROAD=/^(trunk|primary|secondary|tertiary)(_link)?$/;
+async function toRoad(){ if (NV.demo) return; if (NV.before){ const x=await modal('<p>¿Dejar de ir hacia la carretera?</p>', [['No',null],['Sí',1,'pri']]); if (x && NV.on){ const b=NV.before; NV.before=null; setNavRoute(b.r); drawRoute(b.r||activeRoute()); $('#hRoad').classList.remove('on'); } return; }
+  const p=S.lastPos?.p; if (!NV.last || !p) return toast('Todavía no tengo tu posición', 2500, true); if (!NET.ways.size) return toast('No hay pistas cargadas en esta zona: no puedo buscar la salida. Usa «Volver».', 5000, true);
+  const res=legally(()=>{ const from=startNodes(p, 600); if (!from.length) return null; const find=re=>{ const goal=new Set(); for (const w of NET.ways.values()) if (re(w) && w.c.legal.s!=='no') for (const id of w.n) goal.add(id); if (!goal.size) return null; let b=null; for (const id of from){ const q=astar(id, null, x=>goal.has(x)); if (!q) continue; const g=[p, NET.nodes.get(id), ...q.map(([n])=>NET.nodes.get(n))], m=pathLen(g); if (!b || m<b.m) b={g, m}; } return b; };
+    let q=find(w=>ROAD.test(w.t.highway)), k='carretera'; if (!q){ q=find(w=>w.c.asph && w.t.highway!=='track'); k='asfalto'; } return q && {k, g:q.g}; });
+  if (!res) return toast('No encuentro salida a carretera por caminos permitidos con las pistas cargadas. Usa «Volver» para deshacer tu recorrido.', 7000, true);
+  const g=res.g.filter((x,i,a)=>!i || dist(x,a[i-1])>.5); if (g.length<2 || pathLen(g)<60) return toast('Ya estás junto a la carretera', 3000, true);
+  const r={id:'salida', name:'Salida a '+res.k, type:'dia', source:'track', wps:[], geom:g, created:today()}; analyze(r,true); NV.before={r:NV.back?null:NV.route}; NV.back=false; setNavRoute(r); recUi(); $('#hRoad').classList.add('on');
+  NV.follow=true; speak(`Te llevo a la ${res.k==='carretera'?'carretera':'zona asfaltada'} más cercana, a ${fmtKm(pathLen(g))}`, true); if (NV.lastRaw) onPos(NV.lastRaw); }
+$('#hRoad').onclick=toRoad; $('#hOffBack').onclick=()=>{ NV.choice='volver'; NV.detourT=0; offUi(false); if (NV.lastRaw) onPos(NV.lastRaw); }; $('#hOffNew').onclick=reroute;
 function setNavRoute(r){ NV.route=r||null; NV.c=r?cum(r.geom):null; NV.idx=1; NV.lastSeg=null; NV.lastAlert='';
-  NV.turns=r?computeTurns(r):[]; NV.tSaid={}; NV.arrived=false; NV.off=0; NV.joined=false; NV.joining=false; $('#hTurn').hidden=!r; NV.doneLine?.setLatLngs([]); NV.backLine?.setLatLngs([]); NV.detour?.setLatLngs([]); hudAlert(''); if (r) drawRoute(r); }
+  NV.turns=r?computeTurns(r):[]; NV.marks=r?routeMarks(r):[]; offUi(false); NV.choice=''; NV.tSaid={}; NV.arrived=false; NV.off=0; NV.joined=false; NV.joining=false; $('#hTurn').hidden=!r; NV.doneLine?.setLatLngs([]); NV.backLine?.setLatLngs([]); NV.detour?.setLatLngs([]); hudAlert(''); if (r) drawRoute(r); }
 /* demo=true: simulación. No graba, no usa el GPS, no toca el cuentakilómetros ni comparte posición. */
 async function startNav(r, resume, demo){
   if (NV.on) return;
   if (!resume && !demo && recPending()) return recResume();   // hay una salida sin guardar: primero se decide qué hacer con ella
-  NV.demo=!!demo; NV.track=resume?.g||[]; NV.tT=resume?.tT||[]; NV.tE=resume?.tE||[]; NV.brk=resume?.brk||[]; NV.done=resume?.done||0; NV.t0=resume?.t0||Date.now(); NV.last=null; NV.paused=false; NV.back=false;
+  NV.demo=!!demo; NV.track=resume?.g||[]; NV.tT=resume?.tT||[]; NV.tE=resume?.tE||[]; NV.brk=resume?.brk||[]; NV.done=resume?.done||0; NV.t0=resume?.t0||Date.now(); NV.last=null; NV.paused=false; NV.back=false; NV.before=null; CR.asked=false; $('#hRoad').classList.remove('on'); if (!demo) crashStart();
   NV.pausedMs=resume?.pausedMs||0; NV.pauseT=0; NV.fixT=0; NV.lastT=0; NV.bad=0; NV.needBrk=NV.track.length>0; NV.gapSince=resume?.at||0; NV.on=true; drawNet();
   setNavRoute(r); NV.follow=true; $('#hFollow').classList.add('on'); proxReset(); recUi();
   document.body.classList.add('nav'); document.body.classList.toggle('night', (h=>h>=20||h<7)(new Date().getHours()));
@@ -721,6 +789,8 @@ async function startNav(r, resume, demo){
   NV.detour=L.polyline([], {color:'#1f63d6', weight:5, opacity:.7, interactive:false}).addTo(meLayer);
   if (r && !resume) map.fitBounds(L.latLngBounds(r.geom),{padding:[40,40]});
   else if (NV.track.length) map.setView(NV.track.at(-1), 16);
+  if (r && !r.elev && navigator.onLine) calcSlope(r, true).then(()=>{ if (NV.route===r) NV.marks=routeMarks(r); });
+  if (r && !demo && !resume) fuelWarn(r);
   if (demo){ simulate(); return; }
   speak(r ? 'Navegación iniciada' : 'Grabando el recorrido'); recSave(true);
   if (!S.tipScreen && IOS){ S.tipScreen=1; save(); setTimeout(()=>toast('Deja la pantalla encendida: en iPhone el GPS se para si bloqueas el móvil.', 7000, true), 1500); }
@@ -739,10 +809,10 @@ function gpsFail(){ hudSeg(window.self!==window.top ? 'El GPS está bloqueado en
 async function askStop(){ if (NV.demo) return stopNav(); const x=await modal(`<h3>¿Terminar la salida?</h3><p>Llevas ${fmtKm(NV.done)}. La grabación sigue hasta que pulses Terminar.</p>`, [['Seguir grabando',null],['Terminar',1,'pri']]); if (x && NV.on) return stopNav(); }
 function stopNav(){ const demo=NV.demo; if (NV.paused){ NV.pausedMs+=Date.now()-NV.pauseT; NV.pauseT=Date.now(); }
   const rec=recData(); if (!demo) recSave(true);   // la copia se queda en el móvil hasta que la salida esté guardada de verdad
-  if (NV.watch!=null) navigator.geolocation.clearWatch(NV.watch); clearInterval(NV.sim); clearInterval(NV.dog); NV.sim=null; NV.watch=null; NV.on=false; NV.demo=false; NV.gpsLost=false;
+  crashStop(); if (NV.watch!=null) navigator.geolocation.clearWatch(NV.watch); clearInterval(NV.sim); clearInterval(NV.dog); NV.sim=null; NV.watch=null; NV.on=false; NV.demo=false; NV.gpsLost=false;
   try { NV.lock?.release(); } catch {} document.body.classList.remove('nav','night'); hudAlert(''); $('#hud').hidden=true; $('#hudB').hidden=true; $('#hudB .hudbtns').classList.remove('more'); $('#hMore').textContent='Más'; setTimeout(()=>map.invalidateSize(),50); $('#fabGps').classList.remove('on');
   for (const k of ['doneLine','backLine','detour','recLine']) { NV[k]?.remove(); NV[k]=null; }
-  const route=NV.back?null:NV.route; NV.route=null; NV.last=null;
+  const route=NV.back?null:NV.before?NV.before.r:NV.route; NV.route=null; NV.before=null; offUi(false); NV.last=null;
   $('#hProx').hidden=true; if (map.setBearing) map.setBearing(0); drawNet(); drawRoute(activeRoute());
   if (demo) return;
   if (rec.g.length>3 && rec.done>200) return saveTripDialog(rec, route);
@@ -791,7 +861,7 @@ function onPos(pos){ if (!NV.on) return; const now=Date.now();
   else if (NV.paused){ NV.last=p; NV.lastT=now; }
   else if (!from || st==='ok'){ const d=from?dist(from,p):0; if (!from || d>4){ NV.done+=d; addPt(); recSave(); NV.last=p; NV.lastT=now; } else { NV.last=NV.last||p; NV.lastT=now; } NV.needBrk=false; }
   NV.fixT=now;
-  proxCheck(p, spd, NV.head);
+  proxCheck(p, spd, NV.head); CR.speed(spd, now);
   $('#hSpd').textContent = spd!=null ? Math.round(spd*3.6)+' km/h' : '–';
   $('#hDone').textContent = fmtKm(NV.done);
   const alt = pos.coords.altitude!=null ? Math.round(pos.coords.altitude)+' m' : '';
@@ -833,18 +903,19 @@ function onPos(pos){ if (!NV.on) return; const now=Date.now();
   // fuera de ruta: línea de vuelta y desvío por pistas
   if (!onRoute){ NV.off=NV.off||Date.now(); const np=r.geom[bi-1]; NV.backLine.setLatLngs([p, np]);
     hudAlert(`${NV.joining?'Ve hacia la ruta: está':'Fuera de ruta: el track está'} a ${Math.round(bd)} m hacia el ${['norte','noreste','este','sureste','sur','suroeste','oeste','noroeste'][Math.round(brg(p,np)/45)%8]}`, 'r');
-    if (NET.ways.size && Date.now()-NV.off>8000 && Date.now()-NV.detourT>20000){ NV.detourT=Date.now();
+    const ask=!NV.joining && !NV.back && NET.ways.size && !NV.choice && now-NV.off>5000; if (ask && $('#hOff').hidden){ offUi(true); speak('Pulsa volver a la ruta o recalcular'); }
+    if (NET.ways.size && now-NV.off>(ask?25000:8000) && now-NV.detourT>20000){ NV.detourT=Date.now();
       const tgtM=Math.min(NV.c.at(-1), NV.c[bi-1]+250); let ti=bi; while (ti<r.geom.length-1 && NV.c[ti]<tgtM) ti++;
       const sa=snap(p), sb=snap(r.geom[ti]); const path = sa && sb && sa.d<400 ? (sa.id===sb.id?[]:astar(sa.id, sb.id)) : null;
       NV.detour.setLatLngs(path ? [p, NET.nodes.get(sa.id), ...path.map(([n])=>NET.nodes.get(n))] : []);
       if (path) speak(NV.joining?'Sigue la línea azul para llegar a la ruta':'Sigue la línea azul para volver a la ruta'); }
     return; }
   if (NV.joining){ NV.joining=false; speak('Ya estás en la ruta', true); }
+  if (!$('#hOff').hidden) offUi(false); NV.choice=''; markCheck(pos_m);
   if (NV.off){ NV.off=0; NV.backLine.setLatLngs([]); NV.detour.setLatLngs([]); }
   let warn='', cls='';
   for (const s of r.segs){ if (s.i0 < NV.idx) continue; const ahead=NV.c[s.i0]-pos_m; if (ahead>1500) break;
     if (s.legal.s==='no'){ warn=`A ${fmtD(ahead)}: tramo con prohibición de circular`; break; }
-    if (s.feat.includes('Vadeo')){ warn=`A ${fmtD(ahead)}: vadeo`; cls='b'; break; }
     if (s.lv>=2 && !s.asph && seg && s.lv>seg.lv){ warn=`A ${fmtD(ahead)}: empieza tramo ${LV[s.lv].n.toLowerCase()} (${LV[s.lv].d.toLowerCase()})`; cls='r'; break; } }
   if (!warn && seg?.legal.s==='no') warn='Estás en un tramo con prohibición de circular';
   if (!NV.arrived) hudAlert(warn, cls);
@@ -925,6 +996,9 @@ function maintStatus(m){ const v=S.veh, km=+v.km||0; let st='na', txt='Sin regis
 function renderVeh(){ const v=S.veh;
   document.querySelector('.pane[data-p=vehiculo]').innerHTML = `<h2>${esc(v.model)}</h2>
   <div class="row"><label class="f grow"><span>Kilómetros actuales</span><input id="vKm" inputmode="numeric" value="${esc(v.km)}" placeholder="Ej. 245000"></label><label class="f grow"><span>Altura libre (cm)</span><input id="vClear" inputmode="decimal" value="${esc(v.clear)}"></label><label class="f grow"><span>Neumáticos</span><input id="vTyres" value="${esc(v.tyres)}" placeholder="Ej. 235/85 R16"></label></div>
+  <h3>Combustible</h3><div class="card"><div class="row"><label class="f grow"><span>Depósito (litros)</span><input id="vTank" inputmode="decimal" value="${esc(v.tank||'')}"></label><label class="f grow"><span>Consumo en carretera (L/100 km)</span><input id="vCons" inputmode="decimal" value="${esc(v.cons||'')}"></label><label class="f grow"><span>Consumo en pista (L/100 km)</span><input id="vConsOff" inputmode="decimal" value="${esc(v.consOff||'')}" placeholder="${num(v.cons)?'Si no lo pones: '+(num(v.cons)*1.4).toFixed(1):''}"></label></div>
+  ${num(v.tank)?`<label class="f"><span>Nivel ahora: <b id="vFuelN">${v.fuel==null?'sin indicar':Math.round(v.fuel)+' L'}</b></span><input type="range" id="vFuel" min="0" max="100" step="5" value="${v.fuel==null?0:Math.round(v.fuel/num(v.tank)*100)}"></label><button class="btn sm" id="vFull">Depósito lleno</button>`:''}
+  <p><small>${fuelReady()?`Autonomía aproximada: ${Math.round(+v.fuel/num(v.cons)*100)} km por carretera o ${Math.round(+v.fuel/(num(v.consOff)||num(v.cons)*1.4)*100)} km por pista. Al guardar una salida se resta lo que has gastado.`:'Con estos datos, cada ruta te dirá si te llega el depósito.'}</small></p></div>
   <label class="f"><span>Notas</span><input id="vNotes" value="${esc(v.notes)}"></label>
   <h3>Revisiones</h3><small>Intervalos orientativos para el motor 2.5 TDiC; ajústalos a tu manual o a lo que te diga tu taller. En uso 4x4 con barro y polvo conviene acortarlos.</small>
   <div class="list card">${v.maint.map((m,i)=>{ const s=maintStatus(m); return `<div class="it"><div class="grow"><b>${esc(m.n)}</b><br><small>Cada ${m.km?m.km.toLocaleString('es-ES')+' km':''}${m.km&&m.mo?' o ':''}${m.mo?m.mo+' meses':''}${m.lastDate?' · última: '+esc(m.lastDate)+(m.lastKm!==''?' a '+(+m.lastKm).toLocaleString('es-ES')+' km':''):''}</small></div><span class="st ${s.st}">${esc(s.txt)}</span><button class="btn sm" data-done="${i}">Hecho</button><button class="btn sm" data-edit="${i}" aria-label="Editar">…</button></div>`; }).join('')}</div>
@@ -938,9 +1012,12 @@ function renderVeh(){ const v=S.veh;
 const vp = document.querySelector('.pane[data-p=vehiculo]');
 vp.addEventListener('change', e=>{ const t=e.target, v=S.veh;
   if (t.id==='vKm') v.km=t.value.replace(/\D/g,''); if (t.id==='vClear') v.clear=t.value; if (t.id==='vTyres') v.tyres=t.value; if (t.id==='vNotes') v.notes=t.value;
+  if (t.id==='vTank'){ v.tank=t.value; if (v.fuel!=null) v.fuel=Math.min(+v.fuel, num(v.tank)); } if (t.id==='vCons') v.cons=t.value; if (t.id==='vConsOff') v.consOff=t.value; if (t.id==='vFuel') v.fuel=num(v.tank)*t.value/100;
   if (t.dataset.chk!=null) v.checks[t.dataset.chk]=t.checked;
   save(); renderVeh(); });
+vp.addEventListener('input', e=>{ if (e.target.id==='vFuel') $('#vFuelN').textContent=Math.round(num(S.veh.tank)*e.target.value/100)+' L'; });
 vp.addEventListener('click', async e=>{ const t=e.target.closest('button'); if (!t) return; const v=S.veh;
+  if (t.id==='vFull'){ v.fuel=num(v.tank); save(); renderVeh(); return; }
   if (t.dataset.done!=null){ const m=v.maint[+t.dataset.done];
     const x=await modal(`<h3>${esc(m.n)}</h3><label class="f"><span>Fecha</span><input type="date" id="d" value="${today()}"></label><label class="f"><span>Kilómetros</span><input id="k" inputmode="numeric" value="${esc(v.km)}"></label><label class="f"><span>Nota</span><input id="n" placeholder="Aceite usado, taller…"></label>`, [['Cancelar',null],['Guardar',1,'pri']]);
     if (x){ m.lastDate=x.f.d; m.lastKm=x.f.k.replace(/\D/g,''); if (+m.lastKm>(+v.km||0)) v.km=m.lastKm; v.log.unshift({n:m.n+(x.f.n?' — '+x.f.n:''), date:x.f.d, km:m.lastKm}); save(); renderVeh(); } }
@@ -1013,6 +1090,7 @@ function renderAjustes(){ setTimeout(swStatus,0); setTimeout(offQuota,0); const 
   <label class="chk"><input type="checkbox" id="sVoice" ${st.voice?'checked':''}>Avisos por voz</label>
   <label class="chk"><input type="checkbox" id="sVib" ${st.vibrate!==false?'checked':''}>Vibración (en iPhone el navegador no deja vibrar: solo suena la voz)</label>
   <label class="chk"><input type="checkbox" id="sProx" ${st.prox!==false?'checked':''}>Avisarme al acercarme a caminos prohibidos, barreras y espacios protegidos, aunque no siga ninguna ruta</label>
+  <label class="chk"><input type="checkbox" id="sCrash" ${st.crash?'checked':''}>Detectar golpe o vuelco mientras grabas</label><small>Hace una cuenta atrás de 60 segundos y, si no respondes, avisa a tu grupo en directo con tu posición. Necesita un grupo creado, cobertura y la app abierta con el móvil fijo en el soporte. No puede llamar al 112 ni mandar un SMS por sí sola, y puede fallar: no dependas solo de ella.</small>
   <div class="row"><button class="btn" id="sTest">Probar aviso</button></div>
   <h3>Puntos de interés en el mapa</h3><div class="card">${Object.entries(PT).filter(([k])=>k!=='mio').map(([k,p])=>`<label class="chk"><input type="checkbox" data-poi="${k}" ${st.poi[k]?'checked':''}><span class="poi" style="background:${p.c};display:inline-block">${p.l}</span>${esc(p.n)}</label>`).join('')}<small>Mantén pulsado el mapa (o clic derecho) para añadir un punto propio.</small></div>
   <h3>Mapas sin conexión</h3>
@@ -1065,6 +1143,7 @@ ap.addEventListener('change', e=>{ const t=e.target, st=S.settings;
   if (t.id==='sDrive'){ st.drive=t.checked; save(); document.body.classList.toggle('drive', st.drive); }
   if (t.id==='sVib'){ st.vibrate=t.checked; save(); if (t.checked) buzz('info'); }
   if (t.id==='sProx'){ st.prox=t.checked; save(); }
+  if (t.id==='sCrash'){ st.crash=t.checked; save(); if (st.crash) crashStart().then(ok=>{ if (ok){ if (!NV.on) crashStop(); toast(S.live.code?'Detección activada para tus próximas salidas':'Detección activada. Crea un grupo en la pestaña Grupo para que pueda avisar a alguien.', 6000, true); } else { st.crash=false; save(); renderAjustes(); toast('Este móvil no da permiso al sensor de movimiento', 5000, true); } }); }
   if (t.id==='sVoice'){ st.voice=t.checked; save(); $('#hVoice').classList.toggle('on', st.voice); if (st.voice) speak('Avisos por voz activados'); }
   if (t.dataset.poi){ st.poi[t.dataset.poi]=t.checked?1:0; save(); drawPois(); } });
 
@@ -1195,13 +1274,14 @@ async function saveTripDialog(rec, route){
     const y=await modal(`<h3>¿Descartar la salida?</h3><p>Se perderán los ${fmtKm(done)} grabados. No se puede deshacer.</p>`, [['No, volver',null],['Sí, descartar',1,'danger']]);
     if (y){ recClear(); return; } }
   const trip={id:uid(), date:dayOf(rec.t0), name:x.f.tn||'Salida '+today(), notes:x.f.tnotes, m:done, h, sum, lv:st.lv, asph:st.asph, fords:st.fords, ban:st.ban, restr:st.restr, brk:sp.brk, g:encPoly(track), photos:[], t0:rec.t0, tT:keep.map(i=>rec.tT?.[i]??null), tE:keep.map(i=>rec.tE?.[i]??null)};
-  const undo={trips:S.trips.slice(), routes:S.routes.slice(), km:S.veh.km, log:S.veh.log.slice()};
+  const undo={trips:S.trips.slice(), routes:S.routes.slice(), km:S.veh.km, fuel:S.veh.fuel, log:S.veh.log.slice()};
   S.trips.unshift(trip);
   if (x.f.tkm && km){ trip.odo=km; S.veh.km=String((+S.veh.km||0)+km); S.veh.log.unshift({n:'Salida: '+trip.name+' (+'+km+' km)', date:today(), km:S.veh.km}); }
   if (st.fords) S.veh.log.unshift({n:'Hubo '+st.fords+' vadeos: revisa que el aceite de diferenciales y reductora no esté lechoso', date:today(), km:S.veh.km});
+  fuelUse(st);
   if (x.f.troute){ const r={id:uid(), trip:trip.id, brk:sp.brk, name:trip.name, type:'dia', source:'track', geom:track, wps:[{lat:track[0][0],lng:track[0][1]},{lat:track.at(-1)[0],lng:track.at(-1)[1]}], created:trip.date}; analyze(r,true); S.routes.unshift(r); }
   if (!saveNow()){ // memoria llena: no se da por guardada; la grabación sigue a salvo y se ofrece el archivo
-    S.trips=undo.trips; S.routes=undo.routes; S.veh.km=undo.km; S.veh.log=undo.log;
+    S.trips=undo.trips; S.routes=undo.routes; S.veh.km=undo.km; S.veh.fuel=undo.fuel; S.veh.log=undo.log;
     const y=await modal('<h3>No cabe en la memoria del móvil</h3><p>La salida <b>no</b> se ha guardado en el diario. La grabación se conserva: al abrir la app te la volverá a ofrecer. Guarda ahora el archivo GPX y borra rutas o salidas antiguas.</p>', [['Cerrar',null],['Guardar GPX',1,'pri']]);
     if (y) await shareFile(trip.name+'.gpx', trackGPX(trip.name, track, trip.tT, trip.tE, trip.t0, trip.brk), 'application/gpx+xml'); return; }
   recClear(); toast('Salida guardada en el diario'); openTab('rutas'); openTrip(trip.id); }
@@ -1341,6 +1421,8 @@ const posAge = l => { const m=Math.round((Date.now()-l.t)/6e4), hh=new Date(l.t)
 const freshPos = () => new Promise(res=>{ if (!navigator.geolocation) return res(false);
   navigator.geolocation.getCurrentPosition(q=>{ S.lastPos={p:[q.coords.latitude,q.coords.longitude], t:Date.now(), v:q.coords.speed, acc:q.coords.accuracy||null}; save(); res(true); }, ()=>res(false), {enableHighAccuracy:true, timeout:20000, maximumAge:0}); });
 const SOSV={open:false, busy:false};
+async function sosCancel(){ S.sosAt=0; SOSV.wait=false; saveNow(); const cl=LIVE.cl, l=S.lastPos; let ok=false;
+  if (cl?.connected && l){ ok=await mqPub(cl, LIVE.topic+'/'+S.live.id, await seal({k:'pos', id:S.live.id, n:S.settings.name||'Sin nombre', p:l.p, t:l.t, v:null, sos:0}), {qos:1, retain:true}); if (!S.live.on) await liveWipe(); } return ok; }
 function sosMsg(){ const l=S.lastPos, pos=l?`${l.p[0].toFixed(5)}, ${l.p[1].toFixed(5)}`:'desconocida';
   return `SOS 4x4: ${S.settings.name||''} necesito ayuda. Posición ${pos}${l?` https://www.openstreetmap.org/?mlat=${l.p[0].toFixed(5)}&mlon=${l.p[1].toFixed(5)} (GPS ${posAge(l)}${l.acc?', ±'+Math.round(l.acc)+' m':''})`:''}. Vehículo: ${S.veh.model}.`; }
 function sosDraw(){ const e=$('#sosPos'); if (!e || !SOSV.open) return; const l=S.lastPos, old=l && Date.now()-l.t>3*6e4;
@@ -1362,7 +1444,7 @@ async function sos(){ SOSV.open=true;
   const x=await w; SOSV.open=false; if (x?.v==='copy') copyText(sosMsg()); }
 $('#mBody').addEventListener('click', async e=>{ const id=e.target.id;
   if (id==='sosUp') sosFix(); if (id==='sosGrp') sosSend();
-  if (id==='sosOff'){ S.sosAt=0; saveNow(); const cl=LIVE.cl; let ok=false; if (cl?.connected && S.lastPos){ const l=S.lastPos; ok=await mqPub(cl, LIVE.topic+'/'+S.live.id, await seal({k:'pos', id:S.live.id, n:S.settings.name||'Sin nombre', p:l.p, t:l.t, v:null, sos:0}), {qos:1, retain:true}); if (!S.live.on) await liveWipe(); }
+  if (id==='sosOff'){ const ok=await sosCancel();
     e.target.remove(); $('#sosSt').textContent=ok?'Aviso cancelado':'Cancelado en tu móvil, pero sin conexión el grupo puede seguir viéndolo.'; } });
 /* ---------- Avisos: comunidad y riesgo meteorológico de incendio ---------- */
 async function regionInfo(){ const box=$('#rgn'); if (!box) return; const c=map.getCenter(); box.innerHTML='<small>Buscando la comunidad de la zona del mapa…</small>';
@@ -1397,7 +1479,7 @@ function simplify(g, tol){ const n=g.length; if (n<3) return g.map((_,i)=>i); co
   const out=[]; for (let i=0;i<n;i++) if (keep[i]) out.push(i); return out; }
 function recData(){ return {g:NV.track.slice(), tT:NV.tT.slice(), tE:NV.tE.slice(), brk:NV.brk.slice(), t0:NV.t0, done:NV.done, end:Date.now(), pausedMs:NV.pausedMs}; }
 function recSave(force){ if (!NV.on || NV.demo) return; if (!force && Date.now()-(NV.recT||0)<5000) return; NV.recT=Date.now();
-  try { localStorage.setItem(RECK, JSON.stringify({t0:NV.t0, g:encPoly(NV.track), tT:NV.tT, tE:NV.tE, brk:NV.brk, pausedMs:NV.pausedMs, done:NV.done, route:NV.back?null:(NV.route?.id||null), at:Date.now()})); NV.recFull=false; }
+  try { localStorage.setItem(RECK, JSON.stringify({t0:NV.t0, g:encPoly(NV.track), tT:NV.tT, tE:NV.tE, brk:NV.brk, pausedMs:NV.pausedMs, done:NV.done, route:NV.back?null:((NV.before?NV.before.r:NV.route)?.id||null), at:Date.now()})); NV.recFull=false; }
   catch { if (!NV.recFull){ NV.recFull=true; toast('Memoria llena: la grabación sigue, pero se perderá si se cierra la app. Termina y guarda el GPX.', 9000, true); speak('Atención: no queda memoria para proteger la grabación'); } } }
 function recPending(){ try { const x=JSON.parse(localStorage.getItem(RECK)); return !!(x && x.g && x.done>=50); } catch { return false; } }
 function recClear(){ try { localStorage.removeItem(RECK); } catch {} }
@@ -1422,7 +1504,7 @@ async function goBack(){ if (!NV.on || NV.demo) return;
   if (!x) return;
   const sp=simplifyParts(NV.track, NV.brk, 3), g=sp.keep.map(i=>NV.track[i]).reverse();
   const r={id:'vuelta', brk:sp.brk.map(b=>g.length-b).reverse(), name:'Vuelta por tu recorrido', type:'dia', source:'track', geom:g, wps:[], created:today()}; analyze(r,true);
-  NV.back=true; setNavRoute(r); recUi(); NV.follow=true; $('#hFollow').classList.add('on'); if (NV.last) camera(NV.last, S.lastPos?.v);
+  NV.back=true; NV.before=null; $('#hRoad').classList.remove('on'); setNavRoute(r); recUi(); NV.follow=true; $('#hFollow').classList.add('on'); if (NV.last) camera(NV.last, S.lastPos?.v);
   if (NV.lastRaw) onPos(NV.lastRaw); speak('Vuelta activada. Sigue tu recorrido hasta el punto de salida', true); }
 function trkSegs(g, tT, tE, t0, brk){ const cut=[0, ...(brk||[]), g.length]; let o='';
   for (let k=1;k<cut.length;k++){ let q=''; for (let i=cut[k-1];i<cut[k];i++){ const p=g[i];
@@ -1434,6 +1516,50 @@ function trackGPX(name, g, tT, tE, t0, brk){
 $('#hPause').onclick=()=>{ NV.paused=!NV.paused; if (NV.paused) NV.pauseT=Date.now(); else { NV.pausedMs+=Date.now()-NV.pauseT; NV.needBrk=true; } recUi(); recSave(true); speak(NV.paused?'Grabación en pausa':'Grabación reanudada'); };
 $('#hBack').onclick=goBack;
 $('#hMore').onclick=()=>{ const h=$('#hudB .hudbtns'); h.classList.toggle('more'); $('#hMore').textContent=h.classList.contains('more')?'Menos':'Más'; hudSeg($('#hSeg').innerHTML); };
+
+/* ---------- Golpe o vuelco ----------
+   Vuelco: el móvil cambia más de 60° respecto a su postura en el soporte durante 3 s, justo después de ir en marcha, y el coche queda parado.
+   Golpe: más de 4 g y el coche se para en los 10 s siguientes. Cuenta atrás de 60 s; si nadie responde, SOS al grupo. Una app web no puede llamar ni mandar SMS sola. */
+const CR={on:false, g:null, base:null, t:0, t0:0, tilt:0, hit:0, hitV:0, moved:0, v:null, vt:0, touch:0, timer:null, left:0, open:false, asked:false,
+  speed(v, t){ if (v==null) return; CR.v=v; CR.vt=t; if (v>1.5) CR.moved=t; if (CR.hit && t-CR.hit<12000 && v<1 && CR.hitV>4) crashAlarm('un golpe fuerte'); }};
+const vLen=a=>Math.hypot(a[0],a[1],a[2]), vAng=(a,b)=>Math.acos(Math.max(-1,Math.min(1,(a[0]*b[0]+a[1]*b[1]+a[2]*b[2])/((vLen(a)*vLen(b))||1))))/rad;
+function onMotion(e){ const q=e.accelerationIncludingGravity; if (!q || q.x==null) return; const a=[q.x,q.y,q.z], now=Date.now(), dt=CR.t?Math.min(1,(now-CR.t)/1000):.02; CR.t=now; if (!CR.t0) CR.t0=now;
+  if (!CR.g){ CR.g=a; CR.base=a; return; }
+  const l=e.acceleration, dyn=l && l.x!=null ? Math.hypot(l.x,l.y,l.z) : vLen(a.map((x,i)=>x-CR.g[i]));
+  const mix=(o,k)=>o.map((x,i)=>x+(a[i]-x)*k); CR.g=mix(CR.g, 1-Math.exp(-dt/.7));
+  if (dyn>40 && (CR.v||0)>=0 && now-CR.vt<8000){ if (!CR.hit || now-CR.hit>12000) CR.hitV=CR.v||0; CR.hit=now; }
+  const ang=vAng(CR.g, CR.base); if (ang<35) CR.base=CR.base.map((x,i)=>x+(CR.g[i]-x)*(1-Math.exp(-dt/(now-CR.t0<15000?3:90))));
+  if (ang>60){ CR.tilt=CR.tilt||now; if (now-CR.tilt>3000 && CR.tilt-CR.moved<10000 && CR.moved && (CR.v==null || CR.v<1.5 || now-CR.vt>5000) && now-CR.touch>10000) crashAlarm('un vuelco'); if (now-CR.tilt>30000){ CR.base=CR.g; CR.tilt=0; } }
+  else CR.tilt=0; }
+document.addEventListener('pointerdown', ()=>{ CR.touch=Date.now(); }, true);
+// En iPhone hay que pedir permiso para el sensor de movimiento, siempre a partir de un toque
+async function crashStart(){ if (!S.settings.crash || CR.on || typeof DeviceMotionEvent==='undefined') return false;
+  try { if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission()!=='granted'){ toast('Sin permiso de movimiento: la detección de golpes no está activa.', 5000, true); return false; } } catch { /* sin toque previo iOS no pregunta: se reintenta con el siguiente toque */ if (NV.on && !CR.asked){ CR.asked=true; toast('Toca la pantalla para activar la detección de golpes', 6000, true); addEventListener('click', ()=>{ if (NV.on) crashStart(); }, {once:true}); } else toast('La detección de golpes no está activa: el móvil no da permiso al sensor.', 5000, true); return false; }
+  Object.assign(CR, {on:true, g:null, base:null, t:0, t0:0, tilt:0, hit:0, moved:0}); addEventListener('devicemotion', onMotion); return true; }
+function crashStop(){ CR.on=false; removeEventListener('devicemotion', onMotion); if (CR.open && !CR.done) crashClose(); }
+function beep(){ try { const A=CR.ac=CR.ac||new (window.AudioContext||window.webkitAudioContext)(); A.resume?.(); const o=A.createOscillator(), g=A.createGain(); o.frequency.value=980; g.gain.value=.4; o.connect(g).connect(A.destination); o.start(); o.stop(A.currentTime+.25); } catch {} }
+function crashAlarm(what){ if (CR.open || !NV.on) return; Object.assign(CR, {open:true, done:false, hit:0, tilt:0, left:60, end:Date.now()+60000}); $('#crash').hidden=false;
+  const grp=S.live.code; $('#crTxt').textContent=`He detectado ${what}. ${grp?'Si no respondes, avisaré a tu grupo con tu posición.':'No tienes grupo creado: no puedo avisar a nadie. Si necesitas ayuda, llama al 112.'}`; $('#crSms').href='sms:?&body='+encodeURIComponent(sosMsg()); $('#crNow').hidden=!grp;
+  speak(`He detectado ${what}. ¿Estás bien?`, true); buzz('ban'); clearInterval(CR.timer); const tick=()=>{ CR.left=Math.max(0, Math.ceil((CR.end-Date.now())/1000)); $('#crN').textContent=CR.left; if (CR.left%2===0) beep(); if (CR.left && CR.left%15===0) speak('¿Estás bien? Pulsa Estoy bien', true); if (!CR.left) crashFire(); }; tick(); CR.timer=setInterval(tick, 1000); }
+async function crashFire(){ if (CR.done) return; CR.done=true; clearInterval(CR.timer); $('#crN').textContent='SOS'; $('#crNow').hidden=true; const fresh=freshPos();
+  if (!S.live.code){ $('#crTxt').textContent='Llama al 112 o manda un SMS con tu posición. No hay grupo al que avisar.'; speak('Llama al 112', true); return; }
+  $('#crTxt').textContent='Avisando al grupo…'; await Promise.race([fresh, new Promise(r=>setTimeout(r,6000))]); S.sosAt=Date.now(); saveNow(); const ok=await livePub(); SOSV.wait=!ok; $('#crSms').href='sms:?&body='+encodeURIComponent(sosMsg());
+  $('#crTxt').textContent=ok?'Tu grupo ha recibido el aviso con tu posición. Llama también al 112.':'Sin conexión: el aviso al grupo NO ha salido. Se enviará si vuelve la cobertura. Prueba a llamar al 112.'; speak(ok?'Aviso enviado al grupo. Llama también al 112':'No hay conexión. Intenta llamar al 112', true); }
+function crashClose(){ CR.open=false; clearInterval(CR.timer); $('#crash').hidden=true; Object.assign(CR, {base:CR.g, tilt:0, hit:0, moved:0}); }
+$('#crOk').onclick=async()=>{ const sent=CR.done && sosOn(); crashClose(); speak('De acuerdo. Sigo grabando', true); if (sent) sosCancel(); };
+$('#crNow').onclick=crashFire;
+
+/* ---------- Combustible ---------- */
+const num=x=>{ const v=parseFloat(String(x??'').replace(',','.')); return v>0?v:0; };
+function fuelNeed(st){ const v=S.veh, c=num(v.cons), o=num(v.consOff)||c*1.4; return c ? (st.asph*c+(st.total-st.asph)*o)/1e5 : 0; }
+const fuelReady=()=>num(S.veh.tank) && num(S.veh.cons) && S.veh.fuel!=null;
+function fuelState(st){ if (!fuelReady() || !st?.total) return null; const need=fuelNeed(st), have=+S.veh.fuel; return {need, have, safe:need*1.25+num(S.veh.tank)*.08, ok:have>=need*1.25+num(S.veh.tank)*.08, dry:have<need}; }
+function gasOnRoute(r){ const c=cum(r.geom), st=Math.max(1,Math.floor(r.geom.length/400)), o=[]; for (const p of NET.pois) if (p.k==='gaso'){ let b=Infinity, m=0; for (let i=0;i<r.geom.length;i+=st){ const d=dist(p.p,r.geom[i]); if (d<b){ b=d; m=c[i]; } } if (b<5000) o.push({n:p.t?.name||p.t?.brand||'Gasolinera', d:b, m}); } return o.sort((a,b)=>a.m-b.m).slice(0,3); }
+function fuelHtml(r){ const s=r.stats; if (!s?.total) return ''; const f=fuelState(s); if (!f) return '<p><small>¿Te llega el depósito? Rellena capacidad, consumo y nivel en Vehículo.</small> <button class="link" id="rFuel">Ir a Vehículo</button></p>';
+  const L=x=>x<10?x.toFixed(1):x.toFixed(0), gas=f.ok?[]:gasOnRoute(r);
+  return `<div class="${f.ok?'okbox':'warnbox'}"><b>${f.ok?'El depósito te llega':f.dry?'El depósito NO te llega':'Vas justo de combustible'}.</b> La ruta gasta unos ${L(f.need)} L y llevas unos ${L(f.have)} L${f.ok?'':`; para ir con margen, sal con ${L(f.safe)} L`}.${f.ok?'':gas.length?'<br>Gasolineras cerca: '+gas.map(g=>`${esc(g.n)} (km ${(g.m/1000).toFixed(0)}, a ${fmtKm(g.d)} de la ruta)`).join(' · '):'<br>No hay gasolineras a menos de 5 km de la ruta en los datos cargados.'}</div>`; }
+function fuelWarn(r){ const f=fuelState(r.stats); if (f && !f.ok) setTimeout(()=>{ if (NV.route===r){ const t=f.dry?'Atención: el combustible no llega para esta ruta':'Vas justo de combustible para esta ruta'; toast(t, 6000, true); speak(t); } }, 4000); }
+function fuelUse(st){ if (!fuelReady()) return; S.veh.fuel=Math.max(0, +S.veh.fuel-fuelNeed(st)); }
 
 /* ---------- Avisos de cercanía: caminos prohibidos, barreras y espacios protegidos (voz y vibración) ---------- */
 const VIB={ban:[600,200,600,200,600], area:[300,150,300,150,300], warn:[250,120,250], info:[150]};
@@ -1459,6 +1585,11 @@ function proxCheck(p, spd, head){
     for (const [wid,i] of nearby(p,2)){ const w=NET.ways.get(wid); if (!w) continue; const q=w.g[i], id=w.n[i]; const d=dist(p,q); if (d>200 || d<10 || !ahead(p,q,head)) continue;
       if (w.c.legal.s==='no' && w!==cur && (NET.adj.get(id)||[]).some(e=>e.w!==w.id && NET.ways.get(e.w)?.c.legal.s!=='no') && d<jd){ jd=d; jb=id; }
       const br=NET.barriers.get(id); if (br && (!cur || cur.n.includes(id)) && d<bd && br.t.barrier!=='cattle_grid'){ bd=d; bb={id, t:br.t}; } }
+    if (!NV.route || NV.off){ let fd=Infinity, fi=null; for (const f of NET.fords){ const d=dist(p,f.p); if (d<200 && d>10 && d<fd && ahead(p,f.p,head) && (!cur || cur.n.includes(f.id) || cur.g.some((q,i)=>i && segDist(f.p,cur.g[i-1],q)<15))){ fd=d; fi=f; } }
+      if (fi) proxAlert('f'+fi.id, `A ${fmtD(fd)}, vadeo. Comprueba la profundidad a pie.`, 'info', 6e5, `A ${fmtD(fd)}: vadeo`);
+      let sw=null, sd=Infinity; for (const [wid,i] of nearby(p,2)){ const w=NET.ways.get(wid); if (!w || w===cur || (i && i!==w.n.length-1)) continue; const inc=Math.abs(parseFloat(String(w.t.incline||'').replace('%',''))), d=dist(p,w.g[i]);
+        if (inc>=15 && d<200 && d>10 && d<sd && ahead(p,w.g[i],head) && (!cur || cur.n.includes(w.n[i]))){ sd=d; sw={w, inc}; } }
+      if (sw) proxAlert('s'+sw.w.id, `A ${fmtD(sd)}, pendiente fuerte, del ${Math.round(sw.inc)} por ciento.`, 'warn', 6e5, `A ${fmtD(sd)}: pendiente fuerte (${Math.round(sw.inc)}%)`); }
     if (jb!=null) proxAlert('j'+jb, `A ${fmtD(jd)}, cruce con un camino prohibido a vehículos. No lo tomes.`, 'ban', 600000);
     if (bb) proxAlert('b'+bb.id, `A ${fmtD(bd)} hay ${BARR[bb.t.barrier]||'una barrera'} en el camino${bb.t.access==='no'||bb.t.motor_vehicle==='no'?': no se puede pasar con el coche':''}.`, 'warn', 600000); }
   if (NET.areas.length){ const now=new Set(inAreas(p).map(a=>a.id)), first=PX.inA==null;
@@ -1591,7 +1722,7 @@ if (!S.intro && !localStorage.getItem('r4x4.rec')) setTimeout(async()=>{ S.intro
     if (code!==S.live.code){ const prev = S.live.code && !S.live.follow ? {code:S.live.code, on:!!S.live.on} : S.live.prev||null;
       liveStop?.(); S.live={...S.live, code, on:false, follow:true, prev}; save(); } LIVE.fitOnce=true; setTimeout(()=>{ openTab('grupo'); toast('Siguiendo en vivo al grupo. Las posiciones aparecen en el mapa cuando tengan cobertura.', 5000, true); }, 500); } }
 if (S.live.code) liveStart(); else liveSet('off');
-if (location.hash==='#debug') window.R4X4DBG={NET, NV, LIVE, map, idb, gpsCheck, findJump, get S(){ return S; }};
+if (location.hash==='#debug') window.R4X4DBG={NET, NV, LIVE, CR, map, idb, gpsCheck, findJump, get S(){ return S; }};
 /* Actualización automática: busca versión nueva al abrir, al volver a la app y al recuperar cobertura.
    Nunca recarga mientras se navega, se graba, se planifica o hay una ventana abierta: espera a que termine. */
 const UPD={ready:false, reg:null, t:0};
