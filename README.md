@@ -25,7 +25,7 @@ Los datos de OpenStreetMap pueden estar incompletos: manda siempre la señalizac
 
 ## Buscador y nombres en el mapa
 
-- La carpeta `lugares/` trae unos 187.000 lugares de España, Portugal y Andorra: pueblos, aldeas, barrios, comarcas, sierras, valles, espacios protegidos, embalses, picos, puertos, playas y campings (unos 2,4 MB comprimidos). La app los guarda en el móvil y la búsqueda funciona sin cobertura.
+- La carpeta `lugares/` trae unos 182.000 lugares de España, Portugal y Andorra: pueblos, aldeas, barrios, comarcas, sierras, valles, espacios protegidos, embalses, picos, puertos, playas y campings (unos 2,4 MB comprimidos). La app los guarda en el móvil y la búsqueda funciona sin cobertura.
 - Entiende erratas, nombres en las otras lenguas («Elche», «Elx»), provincia o tipo («embalses Jaén»), coordenadas y enlaces de Google Maps. Si no está en la lista, pregunta en internet a [Photon](https://photon.komoot.io) (OpenStreetMap).
 - Al elegir un sitio se abre su ficha: cargar sus pistas y verlas en lista, tus rutas que pasan por allí, y los pueblos y sierras de alrededor.
 - Los nombres se dibujan sobre cualquier mapa y se quitan en Capas. Al conducir no salen.
