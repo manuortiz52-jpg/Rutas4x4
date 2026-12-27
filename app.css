@@ -325,3 +325,4 @@ body.plan .nm{pointer-events:none!important}
 #toast{pointer-events:none}
 /* De lejos no hay pistas que leer: la leyenda deja sitio al mapa */
 body.far:not(.sheet) #legend{display:none}
+.fres.wait{opacity:.5}

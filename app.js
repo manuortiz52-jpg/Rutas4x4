@@ -367,7 +367,7 @@ function stats(r){ const s={total:0, lv:[0,0,0,0], asph:0, unk:0, none:0, ban:0,
 const segColor = x => x.lv===-2 ? UNK : x.asph ? ASPH : x.lv<0 ? UNK : LV[x.lv].c;
 const segLabel = x => x.gap ? 'Hueco en la grabación' : x.lv===-2 ? 'Sin datos de la red' : x.asph ? 'Asfalto' : x.lv<0 ? 'Pista sin clasificar' : LV[x.lv].n+' · '+LV[x.lv].d;
 
-const VERSION='19';
+const VERSION='20';
 const VPC='#a0522d'; // vías pecuarias
 /* ---------- Mapa ---------- */
 const IGN = (layer, set, fmt) => `https://www.ign.es/wmts/${set}?service=WMTS&request=GetTile&version=1.0.0&layer=${layer}&style=default&tilematrixset=GoogleMapsCompatible&tilematrix={z}&tilerow={y}&tilecol={x}&format=${fmt}`;
@@ -1252,12 +1252,14 @@ $('#legalChip').onclick=async()=>{ const ev=S.settings.legal==='evitar';
 /* ---------- Lugares: índice de pueblos, sierras, parques, embalses y picos (carpeta lugares/) ---------- */
 const LUGV='1'; // súbelo al renovar los datos con tools/lugares.py
 const LK={R:['Comunidad','#5f3dc4'],D:['Provincia','#5f3dc4'],M:['Comarca','#5f3dc4'],Z:['Sierra','#7a4b1e'],W:['Valle','#5c7a1e'],P:['Espacio protegido','#2b8a3e'],I:['Isla o península','#0c8599'],E:['Embalse o lago','#1c7ed6'],
-  C:['Ciudad','#c2255c'],T:['Villa','#c2255c'],V:['Pueblo','#c2255c'],H:['Aldea','#a8577a'],N:['Barrio o pedanía','#a8577a'],K:['Pico','#7a4b1e'],O:['Puerto o collado','#7a4b1e'],B:['Playa','#d19a00'],A:['Camping','#2b8a3e']};
-const LCAT=[['','Todo',''],['p','Pueblos','CTVHN'],['z','Sierras y zonas','RDMZWPI'],['e','Embalses','E'],['k','Picos y puertos','KO'],['a','Camping y playa','AB']];
-const LWORD={pueblo:'CTV',ciudad:'C',villa:'T',aldea:'H',pedania:'NH',barrio:'N',urbanizacion:'N',embalse:'E',pantano:'E',presa:'E',lago:'E',laguna:'E',pico:'K',monte:'K',cumbre:'K',cima:'K',puerto:'O',collado:'O',camping:'A',playa:'B',sierra:'Z',serra:'Z',parque:'P',valle:'W',isla:'I',comarca:'M',provincia:'D',comunidad:'R'};
+  C:['Ciudad','#c2255c'],T:['Villa','#c2255c'],V:['Pueblo','#c2255c'],H:['Aldea','#a8577a'],N:['Barrio o pedanía','#a8577a'],K:['Pico','#7a4b1e'],O:['Puerto o collado','#7a4b1e'],B:['Playa','#d19a00'],A:['Camping','#2b8a3e'],
+  S:['Ermita o iglesia','#7048e8'],F:['Castillo o torre','#7048e8'],J:['Cortijo, finca o casa','#a35f00'],G:['Gasolinera','#1f1a15'],Y:['Mirador','#c2255c'],U:['Fuente o manantial','#1c7ed6'],X:['Cascada','#1c7ed6'],L:['Cueva','#6b6259'],Q:['Río','#1c7ed6']};
+const LCAT=[['','Todo',''],['p','Pueblos','CTVHN'],['z','Sierras y zonas','RDMZWPI'],['e','Embalses','E'],['k','Picos y puertos','KO'],['s','Ermitas y castillos','SF'],['j','Cortijos y fincas','J'],['g','Gasolineras','G'],['u','Fuentes y miradores','UYXLQ'],['a','Camping y playa','AB']];
+const LWORD={pueblo:'CTV',ciudad:'C',villa:'T',aldea:'H',pedania:'NH',barrio:'N',urbanizacion:'N',embalse:'E',pantano:'E',presa:'E',lago:'E',laguna:'E',pico:'K',monte:'K',cumbre:'K',cima:'K',puerto:'O',collado:'O',camping:'A',playa:'B',sierra:'Z',serra:'Z',parque:'P',valle:'W',isla:'I',comarca:'M',provincia:'D',comunidad:'R',ermita:'S',iglesia:'S',santuario:'S',monasterio:'S',convento:'S',capilla:'S',castillo:'F',torre:'F',cortijo:'J',finca:'J',caserio:'J',masia:'J',molino:'J',venta:'J',gasolinera:'G',mirador:'Y',fuente:'U',manantial:'U',cascada:'X',cueva:'L',rio:'Q'};
 const LSTOP=new Set('de del la las el los y en a al da do das dos o os e i d l'.split(' '));
 const LPROV={'Vizcaya':'bizkaia','Guipúzcoa':'gipuzkoa','Álava':'araba','Cataluña':'catalunya','País Vasco':'euskadi','Baleares':'balears mallorca menorca ibiza','A Coruña':'la coruna','Ourense':'orense','Girona':'gerona','Lleida':'lerida','Castilla y León':'castilla leon','Navarra':'nafarroa'};
-const LUG={p:[], base:null, mas:null, words:null};
+const LUG={p:[], base:null, mas:null, sitios:null, words:null};
+const lugBanks = () => [LUG.base, LUG.mas, LUG.sitios];
 const lnorm = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 async function lugText(f){ const u=new URL('lugares/'+f+'?d='+LUGV, location.href).href, c=await cacheOpen('r4x4-lug'); let r=null; try { r=await c?.match(u); } catch {}
   if (!r){ r=await fetch(u); if (!r.ok) throw new Error(r.status); try { await c?.put(u, r.clone()); for (const q of await c?.keys()||[]) if (!q.url.endsWith('?d='+LUGV)) await c.delete(q); } catch {} }
@@ -1268,7 +1270,7 @@ async function lugBank(f){ const rows=(await lugText(f)).split('\n'), n=rows.len
     if (i%6000===5999) await new Promise(r=>setTimeout(r)); } // a trozos, para no congelar el mapa
   return B; }
 function lugLoad(part){ return LUG[part+'P'] ||= (async()=>{ if (!LUG.p.length) LUG.p=JSON.parse(await lugText('index.json')).p; LUG[part]=await lugBank(part+'.txt'); LUG.words=null; return LUG[part]; })().catch(()=>{ LUG[part+'P']=null; return null; }); }
-const lugAll = () => lugLoad('base').then(()=>lugLoad('mas'));
+const lugAll = () => lugLoad('base').then(()=>lugLoad('mas')).then(()=>lugLoad('sitios'));
 function lugAt(B, i){ const c=B.rows[i].split('\t'), k=c[2], o={n:c[0], a:(c[1]||'').split('|').filter(Boolean), k, p:c[3]?c[3].split(',').map(j=>LUG.p[+j]):[], c:[c[4]/1e4, c[5]/1e4]};
   if (c[6]){ if (c[6].includes(',')){ const b=c[6].split(',').map(v=>v/1000); o.bb=[[b[0],b[1]],[b[2],b[3]]]; } else if (k==='K'||k==='O') o.ele=+c[6]; else o.pop=+c[6]; } return o; }
 const bbKm = b => Math.max((b[1][0]-b[0][0])*111, (b[1][1]-b[0][1])*85);
@@ -1284,10 +1286,12 @@ function parseCoords(s){ let m=s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || s.match(
 const lugHere = () => { const c=map.getCenter(); return map.getZoom()>=9 ? [c.lat,c.lng] : S.lastPos?.p || null; };
 /* Busca en los dos índices. Cada palabra tiene que estar en el nombre o ser la provincia, la comunidad o el tipo («embalse», «pico»…).
    toks: [[formas de la palabra 1], [formas de la palabra 2]…] */
-function lugScan(q, toks, cat, max){ const here=lugHere(), kinds=LCAT.find(c=>c[0]===cat)?.[2]||'', core=toks.map(t=>t[0]).join(' '), out=[];
+function lugScan(q, toks, cat, max){ const here=lugHere(), kinds=LCAT.find(c=>c[0]===cat)?.[2]||'', core=toks.map(t=>t[0]).join(' '), out=[], soloK=toks.map(t=>LWORD[t[0]]||LWORD[t[0].replace(/e?s$/,'')]||LWORD[t[0].replace(/s$/,'')]||'').join('');
+  const cerca = here && toks.length<2 && soloK && /[GUYXLSFJQ]/.test(soloK) ? soloK : ''; // «gasolinera» o «fuentes» a secas: las más cercanas
   const PV=LUG.p.map(p=>' '+[...new Set([p[0],p[1],LPROV[p[0]]||'',LPROV[p[1]]||''].map(lnorm))].join(' ')+' ');
   const T=toks.map(alts=>({a:alts.map(a=>' '+a), p:new Set(PV.flatMap((v,i)=>alts.some(a=>a.length>2 && v.includes(' '+a))?[i]:[])), k:LWORD[alts[0]]||LWORD[alts[0].replace(/e?s$/,'')]||LWORD[alts[0].replace(/s$/,'')]||''}));
-  for (const B of [LUG.base, LUG.mas]) if (B) row: for (let i=0;i<B.rows.length;i++){ const k=B.k[i]; if (kinds && !kinds.includes(k)) continue; const s=B.norm[i]; let inName=0;
+  for (const B of lugBanks()) if (B) row: for (let i=0;i<B.rows.length;i++){ const k=B.k[i]; if (kinds && !kinds.includes(k)) continue; const s=B.norm[i]; let inName=0;
+    if (cerca && B===LUG.sitios && (Math.abs(B.y[i]-here[0])>1 || Math.abs(B.x[i]-here[1])>1.3)) continue; // solo lo de alrededor
     for (const t of T){ let hit=false; for (const a of t.a) if (s.includes(a)){ hit=true; break; }
       if (hit){ inName++; continue; } if (t.k.includes(k)) continue; const pv=B.pv.get(i); if (pv ? pv.some(p=>t.p.has(p)) : t.p.has(B.p[i])) continue; continue row; }
     let sc=0; if (inName){ const names=s.split('|').map(x=>x.trim()); let best=0;
@@ -1295,10 +1299,12 @@ function lugScan(q, toks, cat, max){ const here=lugHere(), kinds=LCAT.find(c=>c[
       for (const n of names){ const nc=n.split(' ').filter(w=>!LSTOP.has(w)).join(' ')||n; const v = n===q?1000 : nc===core||nc===inn?(soloTipo?500:930) : LWORD[nc.split(' ')[0]] && nc.slice(nc.indexOf(' ')+1)===inn?850 : n.startsWith(q+' ')?760 : nc.startsWith(inn+' ')?720 : n.startsWith(q)||nc.startsWith(inn)?640 : (' '+n+' ').includes(' '+q+' ')?560 : 400; if (v>best) best=v; }
       sc=best; if (inName<T.length) sc-=40; } else if (!T.some(t=>t.k.includes(k))) continue; // solo la provincia: ya sale ella misma
     else if (T.length>1) sc=520;
+    if (cerca && !inName && 'SFJ'.includes(k)) continue;
     const o=lugAt(B,i); const big=o.bb?Math.min(90,bbKm(o.bb)*1.5):0;
-    sc+={R:330,D:320,M:230,Z:130,W:100,P:150,I:130,E:90,C:300,T:240,V:180,H:60,N:35,K:40,O:40,B:30,A:60}[k]+big+(o.pop?Math.log10(o.pop+1)*25:0)+(o.ele?o.ele/40:0);
+    sc+={R:330,D:320,M:230,Z:130,W:100,P:150,I:130,E:90,C:300,T:240,V:180,H:60,N:35,K:40,O:40,B:30,A:60,S:70,F:80,J:30,G:50,Y:40,U:20,X:45,L:20,Q:60}[k]+big+(o.pop?Math.log10(o.pop+1)*25:0)+(o.ele?o.ele/40:0);
     if (k==='P' && /^(parque|parc)/i.test(o.n)) sc+=40;
     if (here){ const dx=(o.c[1]-here[1])*85, dy=(o.c[0]-here[0])*111; sc+=(inName?140:260)*Math.exp(-Math.sqrt(dx*dx+dy*dy)/60); }
+    if (cerca && cerca.includes(k) && (inName || !'SFJ'.includes(k))) sc=3000-dist(here,o.c)/1000;
     out.push([sc,o]); }
   return out.sort((a,b)=>b[0]-a[0]).slice(0,max).map(x=>x[1]); }
 // Erratas: letras que suenan igual (b/v, h, ll/y, c/z/s, g/j) y una o dos letras cambiadas
@@ -1306,7 +1312,7 @@ const lfold = w => w.replace(/h/g,'').replace(/v/g,'b').replace(/ll/g,'y').repla
 function lev(a, b, max){ if (Math.abs(a.length-b.length)>max) return 99; let p=[...Array(b.length+1).keys()], pp=null;
   for (let i=1;i<=a.length;i++){ const c=[i]; let lo=i; for (let j=1;j<=b.length;j++){ let v=Math.min(p[j]+1, c[j-1]+1, p[j-1]+(a[i-1]===b[j-1]?0:1)); if (pp && a[i-1]===b[j-2] && a[i-2]===b[j-1]) v=Math.min(v, pp[j-2]+1); c.push(v); if (v<lo) lo=v; } if (lo>max) return 99; pp=p; p=c; }
   return p[b.length]; }
-function lugFuzzy(tok){ if (tok.length<4) return []; if (!LUG.words){ const m=new Map(); for (const B of [LUG.base,LUG.mas]) if (B) for (const s of B.norm) for (const w of s.split(' ')) if (w.length>2) m.set(w,(m.get(w)||0)+1); LUG.words=[...m.keys()].map(w=>[w,lfold(w),m.get(w)]); }
+function lugFuzzy(tok){ if (tok.length<4) return []; if (!LUG.words){ const m=new Map(); for (const B of lugBanks()) if (B) for (const s of B.norm) for (const w of s.split(' ')) if (w.length>2) m.set(w,(m.get(w)||0)+1); LUG.words=[...m.keys()].map(w=>[w,lfold(w),m.get(w)]); }
   const f=lfold(tok), max=tok.length>=7?2:1, o=[]; for (const [w,g,n] of LUG.words){ if (Math.abs(g.length-f.length)>max) continue; const d=g===f?0:lev(f,g,max); if (d<=max) o.push([d+(w[0]===tok[0]?0:.4)-Math.min(.3,n/100), w]); }
   o.sort((a,b)=>a[0]-b[0]); return o.filter(x=>x[0]<=o[0][0]+.8).slice(0,8).map(x=>x[1]); }
 // La misma palabra en gallego, catalán y portugués, y al revés
@@ -1319,14 +1325,14 @@ function lugSearch(text, cat='', max=40){ const q=lnorm(text); if (!q) return {r
     if (j.length){ const top=r[0]&&(' '+lnorm(r[0].n)+' ').includes(' '+w.join(' ')); r = top ? [...r, ...j] : [...j, ...r]; } }
   const uniq=l=>[...new Map(l.map(o=>[o.n+o.c, o])).values()].slice(0,max);
   // pocos resultados y ninguno con la palabra entera: puede ser una errata («moratala» → Moratalla, no solo Moratalaz)
-  if (r.length && (r.length>5 || q.length<5 || r.some(o=>(' '+lnorm(o.n+' '+o.a.join(' '))+' ').includes(' '+w.at(-1)+' ')))) return {r:uniq(r)};
+  if (r.length && (r.length>14 || q.length<5 || r.some(o=>(' '+lnorm(o.n+' '+o.a.join(' '))+' ').includes(' '+w.at(-1)+' ')))) return {r:uniq(r)};
   const alts=w.map(x=>{ const ok=!r.length && lugScan(x,[[x]],'',1).length; return ok ? [x] : lugFuzzy(x); }); if (alts.some(a=>!a.length)) return {r:uniq(r)};
-  const f=lugScan(alts.map(a=>a[0]).join(' '), alts, cat, max); return {r:uniq([...r, ...f]), fuzzy:!r.length}; }
+  const f=lugScan(alts.map(a=>a[0]).join(' '), alts, cat, max); const alto=f.filter(o=>'CTVRDMZP'.includes(o.k)).slice(0,3); return {r:uniq([...alto, ...r, ...f]), fuzzy:true}; }
 
 /* ---------- Buscador ---------- */
 const FND={cat:'', res:[], t:0, net:null, seq:0};
 S.recent = S.recent || [];
-const fRow = (o, i) => { const d=o.d!=null?o.d:(h=>h?dist(h,o.c):null)(S.lastPos?.p||(map.getZoom()>=9?lugHere():null)), [kn,col]=o.kn||LK[o.k]||['Lugar','#1f63d6'];
+const fRow = (o, i) => { const d=o.d!=null?o.d:!o.c?null:(h=>h?dist(h,o.c):null)(S.lastPos?.p||(map.getZoom()>=9?lugHere():null)), [kn,col]=o.kn||LK[o.k]||['Lugar','#1f63d6'];
   const ex=[kn, lugWhere(o), o.ele?nf(o.ele)+' m':'', o.sub||''].filter(Boolean).join(' · ');
   return `<button class="fres" data-fi="${i}"><i style="background:${col}"></i><span><b>${esc(o.n)}</b>${o.a?.length?` <em>${esc(o.a[0])}</em>`:''}<small>${esc(ex)}</small></span>${d!=null&&d<4e6?`<u>${fmtKm(d)}</u>`:''}</button>`; };
 function fPaint(sections){ FND.res=[]; $('#fList').innerHTML=sections.filter(s=>s && (s.items?.length||s.html)).map(s=>(s.t?`<h3>${s.t}</h3>`:'')+(s.html||'')+(s.items||[]).map(o=>fRow(o, FND.res.push(o)-1)).join('')).join(''); }
@@ -1338,28 +1344,50 @@ function fMine(q){ const n=lnorm(q), o=[], hit=s=>s && (' '+lnorm(s)).includes('
   let k=0; for (const p of NET.pois) if (hit(p.t.name) && k++<5) o.push({n:p.t.name, c:p.p, kn:[PT[p.k].n,PT[p.k].c], p:[]});
   return o.slice(0,8); }
 function fRender(){ const q=$('#fQ').value.trim(); $('#fX').hidden=!q; document.querySelectorAll('#fCats button').forEach(b=>b.classList.toggle('on', b.dataset.c===FND.cat)); const seq=++FND.seq; FND.last=q;
-  const wait = LUG.base&&LUG.mas ? '' : LUG.basePend ? '<p class="fnote">Preparando la lista de lugares…</p>' : LUG.base ? '<p class="fnote">Aún no están las aldeas y los picos: se descargan una vez, con conexión.</p>' : '<p class="fnote">La lista de lugares se descarga la primera vez que abres la app con conexión.</p>';
+  const wait = LUG.base&&LUG.mas&&LUG.sitios ? '' : LUG.basePend ? '<p class="fnote">Preparando la lista de lugares…</p>' : LUG.base ? '<p class="fnote">Aún no están todos los lugares (aldeas, picos, ermitas…): se descargan una vez, con conexión.</p>' : '<p class="fnote">La lista de lugares se descarga la primera vez que abres la app con conexión.</p>';
   if (!q){ const regs=LUG.base?LUG.base.k.flatMap((k,i)=>k==='R'?[lugAt(LUG.base,i)]:[]).sort((a,b)=>a.n.localeCompare(b.n,'es')):[]; const near=lugHere();
     let cerca=[]; if (LUG.base && near){ const kinds=LCAT.find(c=>c[0]===FND.cat)[2]||'CTVMZPE'; cerca=lugNear(near, kinds, 30, 8); }
     fPaint([wait?{html:wait}:null, S.recent.length&&!FND.cat?{t:'Últimas búsquedas <button class="link" id="fClr">Borrar</button>', items:S.recent}:null, {t:'Cerca de aquí', items:cerca},
-      FND.cat?null:{t:'Explorar por comunidad', html:`<div class="fregs">${regs.map(o=>`<button data-reg="${esc(o.n)}">${esc(o.n)}</button>`).join('')}</div>`}, {html:'<p class="fnote">Prueba con «Cazorla», «embalses Jaén», «Sierra de Gata», «Las Hurdes» o unas coordenadas. Los pueblos, sierras y picos se buscan también sin cobertura.<br>Nombres: © OpenStreetMap y Overture Maps.</p>'}]); FND.regs=regs; return; }
+      FND.cat?null:{t:'Explorar por comunidad', html:`<div class="fregs">${regs.map(o=>`<button data-reg="${esc(o.n)}">${esc(o.n)}</button>`).join('')}</div>`}, {html:'<p class="fnote">Prueba con «Cazorla», «embalses Jaén», «ermita Tíscar», «gasolinera» o unas coordenadas. Todo esto se busca también sin cobertura.<br>Nombres: © OpenStreetMap y Overture Maps. Calles y parajes: CartoCiudad, CC BY 4.0 scne.es.</p>'}]); FND.regs=regs; return; }
   const co=parseCoords(q); if (co) return fPaint([{items:[{n:co.map(v=>v.toFixed(5)).join(', '), c:co, k:'', kn:['Coordenadas','#1f63d6'], p:[]}]}]);
   const {r,fuzzy}=lugSearch(q, FND.cat), mine=FND.cat?[]:fMine(q), net=FND.net?.q===q?FND.net:null;
   const secs=[mine.length?{t:'En tu mapa', items:mine}:null, r.length?{t:fuzzy?'Quizá buscas':mine.length?'Lugares':'', items:r}:null, wait?{html:wait}:null,
     net?.r?{t:'En internet', items:net.r, html:net.r.length?'':`<p class="fnote">${net.err?'La búsqueda en internet no responde ahora.':'Tampoco aparece en internet.'}</p>`}:null,
-    !r.length&&!mine.length&&!wait?{html:`<p class="fnote"><b>No encuentro «${esc(q)}».</b> Prueba con menos palabras o con el pueblo más cercano.</p>`}:null,
-    net?{html:net.r?'':'<p class="fnote">Buscando en internet…</p>'}:navigator.onLine?{html:'<button class="btn fnet" id="fNet">Buscar también ermitas, fincas y calles en internet</button>'}:null];
+    !r.length&&!mine.length&&!wait&&!net?.r?.length?{html:`<p class="fnote"><b>No encuentro «${esc(q)}».</b> Prueba con menos palabras o con el pueblo más cercano.</p>`}:null,
+    net?{html:net.r?'':'<p class="fnote">Buscando en internet…</p>'}:navigator.onLine?{html:'<button class="btn fnet" id="fNet">Buscar también calles y parajes en internet</button>'}:null];
   fPaint(secs); if (seq===FND.seq && !r.length && !mine.length && !wait && !net && q.length>3 && navigator.onLine) { clearTimeout(FND.nt); FND.nt=setTimeout(()=>{ if (FND.last===q) fNet(q); }, 700); } }
-async function fNet(q){ FND.net={q}; fRender(); const h=lugHere(); let r=[], err=false;
-  try { const j=await (await fetch('https://photon.komoot.io/api/?limit=10&bbox=-18.5,27.4,4.5,43.9'+(h?`&lat=${h[0].toFixed(2)}&lon=${h[1].toFixed(2)}`:'')+'&q='+encodeURIComponent(q), AbortSignal.timeout?{signal:AbortSignal.timeout(9000)}:{})).json();
-    r=(j.features||[]).filter(f=>['ES','PT','AD','GI'].includes(f.properties?.countrycode)).map(f=>{ const p=f.properties, g=f.geometry.coordinates, e=p.extent; return {n:p.name||[p.street,p.housenumber].filter(Boolean).join(' ')||q, a:[], p:[], c:[g[1],g[0]], kn:[NETK[p.osm_value]||'Lugar','#1f63d6'], sub:[p.city||p.county,p.state].filter(Boolean).join(', '), bb:e&&bbKm([[e[3],e[0]],[e[1],e[2]]])>1.5?[[e[3],e[0]],[e[1],e[2]]]:undefined}; }); } catch { err=true; }
-  if (FND.net?.q!==q) return; FND.net={q, r, err}; if ($('#fQ').value.trim()===q && !$('#finder').hidden) fRender(); }
+/* Búsqueda en internet: primero CartoCiudad (Instituto Geográfico Nacional: calles, parajes y barrancos de España, gratis y sin clave)
+   y, si no da nada (o es Portugal), Photon (OpenStreetMap), que solo admite un uso ocasional. */
+const CARTO='https://www.cartociudad.es/geocoder/api/geocoder/';
+const netJson = async u => { const r=await fetch(u, AbortSignal.timeout?{signal:AbortSignal.timeout(9000)}:{}); if (!r.ok) throw new Error(r.status); return r.json(); };
+const NETT={callejero:'Calle', portal:'Dirección', carretera:'Carretera', carreteras:'Carretera', poblacion:'Lugar poblado', municipio:'Municipio', ngbe:'Paraje', toponimo:'Lugar', Codpost:'Código postal', refcatastral:'Parcela'};
+const titulo = t => t===t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s(\/.-])(\p{L})/gu, (m,a,b)=>a+b.toUpperCase()).replace(/ (De|Del|La|Las|Los|El|Y|I|Da|Do|En)(?= )/g, m=>m.toLowerCase()) : t;
+// «calle mayor cazorla»: si el final es un pueblo, se busca solo en su municipio
+function cartoSplit(q){ const w=q.replace(/,/g,' ').split(/\s+/).filter(Boolean); if (!LUG.base) return null;
+  for (let i=1;i<w.length;i++){ const t=lnorm(w.slice(i).join(' ')); if (LSTOP.has(t)||t.length<3) continue; const B=LUG.base; let best=-1, bp=-1;
+    for (let j=0;j<B.rows.length;j++) if ('CTV'.includes(B.k[j]) && B.norm[j].split('|').some(x=>x.trim()===t)){ const p=lugAt(B,j).pop||0; if (p>bp){ bp=p; best=j; } }
+    if (best>=0){ let rest=w.slice(0,i); while (rest.length>1 && LSTOP.has(lnorm(rest.at(-1)))) rest=rest.slice(0,-1); const o=lugAt(B,best); return {q:rest.join(' '), m:[...o.n.split('/'), ...o.a].map(x=>x.trim()).find(x=>lnorm(x)===t)||o.n}; } }
+  return null; }
+async function netCarto(q){ const ask=(x,m,f='municipio')=>netJson(CARTO+'candidates?limit=12&no_process='+encodeURIComponent('toponimo,expendeduria,punto_recarga_electrica,provincia,comunidad autonoma')+(m?'&'+f+'_filter='+encodeURIComponent(m):'')+'&q='+encodeURIComponent(x));
+  const sp=cartoSplit(q); let j=sp?await ask(sp.q, sp.m):[]; if (sp && !j?.length && LUG.p.some(p=>p[0]===sp.m)) j=await ask(sp.q, sp.m, 'provincia'); if (!j?.length) j=await ask(q); if (!Array.isArray(j)) return [];
+  const seen=new Set(), out=[]; for (const x of j){ let t=String(x.address||''), kn=NETT[x.type]||'Lugar'; const muni=x.muni||'';
+    if (muni && t.endsWith(' ('+muni+')')) t=t.slice(0, -muni.length-3); if (muni && t.endsWith(', '+muni)) t=t.slice(0, -muni.length-2); const m=x.type==='ngbe' && t.match(/^(.*) \(([^()]+)\)$/); if (m){ t=m[1]; kn=m[2]; }
+    if (x.type==='poblacion' && x.poblacion) t=x.poblacion; t=t.trim().split(', ').map(titulo).join(', '); const key=lnorm(t)+muni; if (!t || seen.has(key)) continue; seen.add(key);
+    out.push({n:t, a:[], p:[], c:x.lat&&x.lng?[x.lat,x.lng]:null, ref:x.lat&&x.lng?null:{id:x.id, type:x.type, portal:x.portalNumber}, kn:[kn,'#1f63d6'], sub:[muni,x.province].filter(Boolean).join(', ')}); }
+  return out; }
+// CartoCiudad da la posición de calles y pueblos en una segunda pregunta, al elegirlos
+async function netPlace(o){ const {id,type,portal}=o.ref, j=await netJson(CARTO+'find?id='+encodeURIComponent(id)+'&type='+encodeURIComponent(type)+(portal?'&portal='+encodeURIComponent(portal):'')); const x=Array.isArray(j)?j[0]:j; if (!x?.lat||!x?.lng) throw 0; const {ref, ...r}=o; return {...r, c:[+x.lat,+x.lng]}; }
+async function netPhoton(q){ const h=lugHere(), j=await netJson('https://photon.komoot.io/api/?limit=10&bbox=-18.5,27.4,4.5,43.9'+(h?`&lat=${h[0].toFixed(2)}&lon=${h[1].toFixed(2)}`:'')+'&q='+encodeURIComponent(q));
+  return (j.features||[]).filter(f=>['ES','PT','AD','GI'].includes(f.properties?.countrycode)).map(f=>{ const p=f.properties, g=f.geometry.coordinates, e=p.extent; return {n:p.name||[p.street,p.housenumber].filter(Boolean).join(' ')||q, a:[], p:[], c:[g[1],g[0]], kn:[NETK[p.osm_value]||'Lugar','#1f63d6'], sub:[p.city||p.county,p.state].filter(Boolean).join(', '), bb:e&&bbKm([[e[3],e[0]],[e[1],e[2]]])>1.5?[[e[3],e[0]],[e[1],e[2]]]:undefined}; }); }
+async function fNet(q){ FND.net={q}; fRender(); let r=[], fail=0; const h=lugHere(), pt=!!h && LUG.base && (o=>o?.p[0]?.[1]==='Portugal')(lugNear(h,'CTV',40,1)[0]);
+  for (const f of pt?[netPhoton,netCarto]:[netCarto,netPhoton]){ try { r=await f(q); } catch { fail++; } if (r.length || FND.net?.q!==q) break; }
+  if (FND.net?.q!==q) return; FND.net={q, r, err:!r.length&&fail>1}; if ($('#fQ').value.trim()===q && !$('#finder').hidden) fRender(); }
 const NETK={place_of_worship:'Ermita o iglesia', chapel:'Ermita', castle:'Castillo', ruins:'Ruinas', farm:'Finca', isolated_dwelling:'Caserío', residential:'Calle', fuel:'Gasolinera', camp_site:'Camping', viewpoint:'Mirador', spring:'Fuente', restaurant:'Restaurante', hotel:'Hotel', river:'Río', stream:'Arroyo', alpine_hut:'Refugio', wilderness_hut:'Refugio', track:'Pista', peak:'Pico'};
-function lugNear(p, kinds, km, n, bb){ const o=[]; for (const B of [LUG.base, LUG.mas]) if (B) for (let i=0;i<B.rows.length;i++){ if (!kinds.includes(B.k[i])) continue; const y=B.y[i], x=B.x[i];
+function lugNear(p, kinds, km, n, bb){ const o=[]; for (const B of lugBanks()) if (B) for (let i=0;i<B.rows.length;i++){ if (!kinds.includes(B.k[i])) continue; const y=B.y[i], x=B.x[i];
     if (bb ? (y<bb[0][0]||y>bb[1][0]||x<bb[0][1]||x>bb[1][1]) : (Math.abs(y-p[0])*111>km||Math.abs(x-p[1])*85>km)) continue; const q=lugAt(B,i); q.d=dist(p,q.c); o.push(q); }
   const imp=q=>q.pop||(q.bb?bbKm(q.bb)*200:0)||(q.ele||1); if (bb) o.sort((a,b)=>imp(b)-imp(a)); else o.sort((a,b)=>a.d-b.d); return o.slice(0,n); }
 function findOpen(){ if (NV.on) return; map.closePopup(); $('#finder').hidden=false; document.body.classList.add('finding'); $('#fQ').focus(); $('#fQ').select(); fRender(); $('#fList').scrollTop=0;
-  if (!LUG.base||!LUG.mas){ LUG.basePend=true; lugAll().then(()=>{ LUG.basePend=false; if (!$('#finder').hidden) fRender(); drawNames(); }); if (!$('#finder').hidden) fRender(); } }
+  if (!LUG.base||!LUG.mas||!LUG.sitios){ LUG.basePend=true; lugAll().then(()=>{ LUG.basePend=false; if (!$('#finder').hidden) fRender(); drawNames(); }); if (!$('#finder').hidden) fRender(); } }
 function findClose(){ $('#finder').hidden=true; document.body.classList.remove('finding'); $('#fQ').blur(); setTimeout(updApply, 1500); }
 $('#findBtn').onclick=findOpen; $('#fBack').onclick=findClose;
 $('#fX').onclick=()=>{ $('#fQ').value=''; $('#fQ').focus(); fRender(); };
@@ -1368,8 +1396,10 @@ $('#fForm').onsubmit=e=>{ e.preventDefault(); clearTimeout(FND.t); fRender(); if
 $('#fCats').innerHTML=LCAT.map(c=>`<button type="button" data-c="${c[0]}">${c[1]}</button>`).join('');
 $('#fCats').onclick=e=>{ const b=e.target.closest('button'); if (!b) return; FND.cat=b.dataset.c; fRender(); $('#fList').scrollTop=0; };
 $('#fList').addEventListener('touchmove', ()=>$('#fQ').blur(), {passive:true});
-$('#fList').onclick=e=>{ const b=e.target.closest('button'); if (!b) return; if (b.id==='fClr'){ S.recent=[]; save(); return fRender(); } if (b.id==='fNet') return fNet($('#fQ').value.trim());
-  const o = b.dataset.reg ? FND.regs.find(x=>x.n===b.dataset.reg) : FND.res[+b.dataset.fi]; if (!o) return; findClose();
+$('#fList').onclick=async e=>{ const b=e.target.closest('button'); if (!b) return; if (b.id==='fClr'){ S.recent=[]; save(); return fRender(); } if (b.id==='fNet') return fNet($('#fQ').value.trim());
+  let o = b.dataset.reg ? FND.regs.find(x=>x.n===b.dataset.reg) : FND.res[+b.dataset.fi]; if (!o) return;
+  if (o.ref){ if (b.disabled) return; b.disabled=true; b.classList.add('wait'); try { o=await netPlace(o); } catch { b.disabled=false; b.classList.remove('wait'); return toast('CartoCiudad no da la posición de este sitio ahora. Prueba otra vez.', 3500, true); } if ($('#finder').hidden) return; }
+  findClose();
   if (o.route){ if (draft) return map.setView(o.c, 13); S.active=o.route; save(); const r=activeRoute(); openTab('rutas'); drawRoute(r); sheetFit(r.geom); return; }
   const {d, subs, tracks, ...keep}=o; if (!o.way){ S.recent=[keep, ...S.recent.filter(x=>x.n!==o.n||dist(x.c,o.c)>500)].slice(0,8); save(); }
   if (o.way){ if (!draft) openTab('mapa'); map.setView(o.c, 15); const w=NET.ways.get(o.way); if (w && !draft) L.popup().setLatLng(o.c).setContent(wayPopup(w)).openOn(map); return; }
@@ -1397,7 +1427,7 @@ function placeTracks(){ const b=placeBox(), by=new Map(), T={m:0, lv:[0,0,0,0], 
 function renderLugar(){ const el=document.querySelector('.pane[data-p=lugar]'), o=PL; if (!o) return; const [kn]=o.kn||LK[o.k]||['Lugar']; const b=placeBox(), here=S.lastPos?.p;
   const inb=p=>p[0]>=b[0][0]&&p[0]<=b[1][0]&&p[1]>=b[0][1]&&p[1]<=b[1][1]; const {T,list}=placeTracks(); PL.tracks=list;
   const rts=S.routes.filter(r=>(r.geom||[]).some(inb)), big=o.bb&&bbKm(o.bb)>6, ld=placeLoadBox();
-  const secs=!LUG.base||!o.k?[]: o.k==='R' ? [['Provincias','D',30],['Comarcas','M',12],['Sierras y espacios protegidos','ZP',14],['Ciudades y villas','CT',10]] : o.k==='D' ? [['Comarcas','M',12],['Sierras y espacios protegidos','ZP',16],['Pueblos principales','CTV',14],['Embalses','E',6]] : big ? [['Pueblos','CTV',14],['Sierras y espacios protegidos','ZP',8],['Embalses','E',5],['Picos más altos','K',6]] : [['Cerca','CTV',6]];
+  const secs=!LUG.base||!o.k?[]: o.k==='R' ? [['Provincias','D',30],['Comarcas','M',12],['Sierras y espacios protegidos','ZP',14],['Ciudades y villas','CT',10]] : o.k==='D' ? [['Comarcas','M',12],['Sierras y espacios protegidos','ZP',16],['Pueblos principales','CTV',14],['Embalses','E',6]] : big ? [['Pueblos','CTV',14],['Sierras y espacios protegidos','ZP',8],['Embalses','E',5],['Picos más altos','K',6]] : [['Cerca','CTV',6],['Sitios de alrededor','SFGYX',10]];
   PL.subs=[]; const sub=secs.map(([t,k,n])=>{ let q=lugNear(o.c, k, 12, 80, big?o.bb:null).filter(x=>x.n!==o.n);
     if (o.k==='R'||o.k==='D') q=q.filter(x=>x.p.some(p=>p[o.k==='R'?1:0]===o.n)); q=q.slice(0,n); return q.length?`<h3>${t}</h3><div class="chips">${q.map(x=>`<button data-sub="${PL.subs.push(x)-1}">${esc(x.n)}${x.k==='K'&&x.ele?` <small>${nf(x.ele)} m</small>`:''}</button>`).join('')}</div>`:''; }).join('');
   el.innerHTML=`<h2>${esc(o.n)}</h2><p class="plsub">${esc([kn, lugWhere(o), o.sub, o.ele?nf(o.ele)+' m de altitud':'', o.pop?nf(o.pop)+' habitantes':'', here?'a '+fmtKm(dist(here,o.c))+' en línea recta de tu última posición':''].filter(Boolean).join(' · '))}</p>
@@ -1444,8 +1474,8 @@ function drawNamesNow(){ nameLayer.clearLayers(); const z=map.getZoom(), base=S.
     nameLayer.addLayer(L.marker(o.c, {keyboard:false, zIndexOffset:-900, icon:L.divIcon({className:'nm '+cls+(NAMED_BASES[base]?' lt':''), html:'<span>'+esc(t)+'</span>', iconSize:[W,H]})}).on('click', ()=>{ if (!draft) placeOpen(o); })); } }
 map.on('moveend basechange', drawNames); map.on('zoomstart', ()=>nameLayer.clearLayers());
 lugLoad('base').then(drawNames);
-// Las aldeas y los picos (1,8 MB) se guardan con calma, para poder buscarlos sin cobertura
-const lugLater = () => { if (!LUG.mas && navigator.onLine && !NV.on && !navigator.connection?.saveData) lugAll().then(drawNames); };
+// El resto de la lista (unos 4,3 MB) se guarda con calma, para poder buscar sin cobertura
+const lugLater = () => { if (!(LUG.mas&&LUG.sitios) && navigator.onLine && !NV.on && !navigator.connection?.saveData) lugAll().then(drawNames); };
 setTimeout(lugLater, 6000); addEventListener('online', ()=>setTimeout(lugLater, 3000));
 
 /* ---------- Pestañas y hoja ---------- */
