@@ -44,3 +44,7 @@ La carpeta `vp/` trae unos 120.000 km de vías pecuarias oficiales, en hojas de 
 `npm i --no-save playwright && node tests/regresion.js` abre la app con tamaño de iPhone y GPS simulado y comprueba SOS, grabación, navegación, normativa, modo sin conexión y actualización.
 
 Al publicar una versión nueva hay que subir el mismo número en `sw.js` (`VER`), `app.js` (`VERSION`) e `index.html` (`?v=`): así la app instalada se actualiza sola, sin cortar una navegación ni una grabación.
+
+## Acceso con código
+
+`tools/cerrar.js` prepara una versión privada: cifra `app.js` (AES-256) y pone delante una pantalla que pide un código personal. Se comprueba en el propio móvil, así que funciona sin cobertura. Los códigos se guardan fuera del repositorio y solo tiene efecto si el código fuente tampoco es público. Un código anulado deja de valer cuando ese móvil recibe la siguiente versión; no se puede impedir que alguien preste el suyo. Prueba: `node tests/acceso.js`.
