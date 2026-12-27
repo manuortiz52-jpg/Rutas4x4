@@ -8,7 +8,8 @@
 Cada línea: nombre \\t otros nombres \\t tipo \\t provincias \\t lat*1e4 \\t lon*1e4 \\t extra
   extra = habitantes (C T V), altitud (K O) o «sur,oeste,norte,este» en milésimas de grado (zonas y embalses)
 Tipos: R comunidad, D provincia, M comarca, Z sierra, P espacio protegido, W valle, I isla, E embalse o lago,
-       C ciudad, T villa, V pueblo, H aldea, N barrio o pedanía, K pico, O puerto o collado, B playa, A camping
+       C ciudad, T villa, V pueblo, H aldea, N barrio o pedanía, K pico, O puerto o collado, B playa, A camping,
+       S ermita o iglesia, F castillo o torre, J cortijo, finca o casa, G gasolinera, Y mirador, U fuente, X cascada, L cueva, Q río
 """
 import json, os, re, sys, unicodedata
 REL = 'overturemaps-us-west-2/release/2026-12-16.0/'
@@ -30,6 +31,13 @@ def descargar(d):
         s = ds.dataset(REL + 'theme=base/type=' + w, filesystem=f)
         cols = [c for c in ('subtype', 'class', 'names', 'elevation', 'bbox') if c in s.schema.names]
         pq.write_table(s.to_table(filter=bb & ~F('names', 'primary').is_null(), columns=cols), f'{d}/{w}.parquet')
+    # edificios con nombre (512 archivos: se leen a la vez), instalaciones y gasolineras
+    from concurrent.futures import ThreadPoolExecutor
+    import pyarrow as pa
+    for w, t, cols in (('infra', 'theme=base/type=infrastructure', ['names', 'class', 'bbox']), ('bld', 'theme=buildings/type=building', ['names', 'subtype', 'class', 'bbox']), ('place', 'theme=places/type=place', ['names', 'basic_category', 'confidence', 'bbox'])):
+        P = [x.path for x in f.get_file_info(fs.FileSelector(REL + t))]
+        g = lambda p: ds.dataset(p, filesystem=f, format='parquet').to_table(filter=bb & ~F('names', 'primary').is_null(), columns=cols)
+        with ThreadPoolExecutor(24) as e: pq.write_table(pa.concat_tables(e.map(g, P)), f'{d}/{w}.parquet')
 
 # Comarcas muy conocidas que no vienen en los datos: el sitio y el tamaño salen de sus pueblos
 COMARCAS = {
@@ -72,7 +80,7 @@ def crear(d, ver):
     from scipy.spatial import cKDTree
     c = duckdb.connect(); os.makedirs(OUT, exist_ok=True)
     def filas(t, cond):
-        r = c.sql(f"select class, names.primary n, names.common cm, bbox.xmin x0, bbox.ymin y0, bbox.xmax x1, bbox.ymax y1{', population pop, country, subtype, local_type lt, hierarchies[1] h' if t == 'division' else ', elevation ele' if t == 'land' else ''} from '{d}/{t}.parquet' where {cond}")
+        r = c.sql(f"select {'class' if t != 'place' else 'basic_category'} as class, names.primary n, names.common cm, bbox.xmin x0, bbox.ymin y0, bbox.xmax x1, bbox.ymax y1{', population pop, country, subtype, local_type lt, hierarchies[1] h' if t == 'division' else ', elevation ele' if t == 'land' else ''} from '{d}/{t}.parquet' where {cond}")
         k = r.columns; return [dict(zip(k, x)) for x in r.fetchall()]
     provs, L = [], []
     def prov(n):
@@ -190,8 +198,23 @@ def crear(d, ver):
     for x in puntos(filas('division', "subtype in ('neighborhood','macrohood') and country='ES' and names.primary is not null"), 'N'):
         if not any(abs(o['y'] - x['y']) < .1 and abs(o['x'] - x['x']) < .13 for t in x['n'].split('/') for o in POR.get(norma(t), [])): mas.append(x)
     mas += puntos(filas('land', "class='beach'"), 'B') + puntos(filas('land_use', "class='camp_site'"), 'A')
+    # sitios sueltos del campo
+    CAMPO = r'^(cortij|caser[ií]o|finca |casas? (de |del |la |el |los |las |do |da |dos |rural|forestal)|can |cal |ca |mas |mas[ií]a|masada|masico|molino|mol[ií] |mu[ií]ño|moinho|venta |ventorr|quinta |borda |refugio|cabana|cabaña|pazo |corral|caseta |casilla |casetón|dehesa|hacienda |huerta |majada|granja |chozo|choza |alquer[ií]a|palloza|braña|teinada|tinada|paridera|bodega |monte |lagar |lagareta|herdade |hort )'
+    si = lambda t, q, k: puntos(filas(t, q), k)
+    sitios = si('bld', "subtype='religious'", 'S') + si('land_use', "subtype='religious'", 'S')
+    sitios += [x for x in si('place', "basic_category in ('christian_place_of_worship','historic_site','monument') and confidence>.7", 'S') if re.match(r'(ermita|ermida|santuario|monasterio|convento|capilla|mosteiro|monestir)', x['n'], re.I)]
+    fuerte = r'^(castillo|castell |castelo|castro |torre (de|del) |torre[oó]n|alcazaba|fortaleza|fuerte |atalaya|alcázar)'
+    ed = si('bld', "coalesce(subtype,'') not in ('religious','commercial','industrial','medical','education')", 'J')
+    sitios += [{**x, 'k': 'F'} for x in ed + si('infra', "class='defensive'", 'F') if x['k'] == 'F' or re.match(fuerte, x['n'], re.I)] + si('place', "basic_category in ('castle','fort') and confidence>.7", 'F')
+    sitios += [x for x in ed + si('land_use', "class in ('farmyard','farmland')", 'J') if re.match(CAMPO, x['n'], re.I)]
+    sitios += si('place', "basic_category in ('gas_station','fueling_station') and confidence>.8", 'G') + si('infra', "class='viewpoint'", 'Y')
+    sitios += si('water', "class in ('spring','hot_spring')", 'U') + si('infra', "class='drinking_water'", 'U') + si('water', "class='waterfall'", 'X') + si('land', "class='cave_entrance'", 'L')
+    rios, vistos = si('water', "class='river'", 'Q'), {}
+    for x in rios: # un río son muchos tramos: basta uno por provincia
+        vistos.setdefault((norma(x['n']), x['p'][0]), []).append(x)
+    sitios += [v[len(v) // 2] for v in vistos.values()]
     tot = {}
-    for nom, F in (('base', base), ('mas', mas)):
+    for nom, F in (('base', base), ('mas', mas), ('sitios', sitios)):
         vis, out = {}, []
         for q in F:
             g = 'pob' if q['k'] in 'CTVHN' else q['k']; kk = (norma(q['n']), g)

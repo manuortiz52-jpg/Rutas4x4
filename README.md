@@ -25,8 +25,8 @@ Los datos de OpenStreetMap pueden estar incompletos: manda siempre la señalizac
 
 ## Buscador y nombres en el mapa
 
-- La carpeta `lugares/` trae unos 182.000 lugares de España, Portugal y Andorra: pueblos, aldeas, barrios, comarcas, sierras, valles, espacios protegidos, embalses, picos, puertos, playas y campings (unos 2,4 MB comprimidos). La app los guarda en el móvil y la búsqueda funciona sin cobertura.
-- Entiende erratas, nombres en las otras lenguas («Elche», «Elx»), provincia o tipo («embalses Jaén»), coordenadas y enlaces de Google Maps. Si no está en la lista, pregunta en internet a [Photon](https://photon.komoot.io) (OpenStreetMap).
+- La carpeta `lugares/` trae unos 363.000 lugares de España, Portugal y Andorra: pueblos, aldeas, barrios, comarcas, sierras, valles, espacios protegidos, embalses, picos, puertos, playas, campings, ermitas, castillos, cortijos, fuentes, miradores, cuevas y gasolineras (unos 4,7 MB comprimidos). La app los guarda en el móvil y la búsqueda funciona sin cobertura.
+- Entiende erratas, nombres en las otras lenguas («Elche», «Elx»), provincia o tipo («embalses Jaén»), coordenadas y enlaces de Google Maps. Para calles y parajes pregunta en internet a [CartoCiudad](https://www.idee.es) (Instituto Geográfico Nacional, CC BY 4.0) y, si no da nada o estás en Portugal, a [Photon](https://github.com/komoot/photon) (OpenStreetMap, solo uso ocasional).
 - Al elegir un sitio se abre su ficha: cargar sus pistas y verlas en lista, tus rutas que pasan por allí, y los pueblos y sierras de alrededor.
 - Los nombres se dibujan sobre cualquier mapa y se quitan en Capas. Al conducir no salen.
 - **Actualizar:** `tools/lugares.py` baja los datos de [Overture Maps](https://overturemaps.org) (© OpenStreetMap y otros) y crea los archivos. Después sube `LUGV` en `app.js`.
