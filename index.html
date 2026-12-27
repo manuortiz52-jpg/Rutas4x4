@@ -13,9 +13,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="app.css?v=20">
+<link rel="stylesheet" href="app.css?v=21">
 </head>
 <body>
+<div id="acceso"><div class="acBox"><img src="icon-192.png" alt="" width="84" height="84"><h1>Rutas 4x4</h1>
+<form id="acForm" action="#" hidden><label for="acCode">Escribe tu código de acceso</label><input id="acCode" type="text" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"><button id="acBtn" class="btn pri">Entrar</button><small>Solo te lo pedirá la primera vez. Si no tienes código, pídeselo a quien te pasó la app.</small></form>
+<p id="acMsg" role="status">Abriendo…</p></div></div>
 <header id="top">
   <b class="brand">Rutas 4x4</b>
   <span id="netChip" class="chip">En línea</span>
@@ -101,6 +104,6 @@
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/leaflet-rotate.js"></script>
 <script src="vendor/mqtt.min.js"></script>
-<script src="app.js?v=20"></script>
+<script src="acceso.js?v=21" data-v="21"></script>
 </body>
 </html>

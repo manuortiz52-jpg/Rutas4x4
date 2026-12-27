@@ -326,3 +326,14 @@ body.plan .nm{pointer-events:none!important}
 /* De lejos no hay pistas que leer: la leyenda deja sitio al mapa */
 body.far:not(.sheet) #legend{display:none}
 .fres.wait{opacity:.5}
+
+/* Pantalla de código de acceso */
+#acceso{position:fixed;inset:0;z-index:3000;background:var(--bg);display:grid;place-items:center;padding:24px;overflow:auto}
+.acBox{width:min(340px,100%);text-align:center}
+.acBox img{border-radius:20px}
+.acBox h1{font:700 38px/1.05 "Barlow Condensed",Barlow,sans-serif;margin:14px 0 22px}
+.acBox form{display:grid;gap:12px}
+.acBox label{font-weight:600}
+.acBox input{width:100%;min-height:54px;padding:0 12px;border:1px solid var(--line);border-radius:11px;background:var(--card);font-size:20px;letter-spacing:.06em;text-align:center;text-transform:uppercase}
+.acBox .btn{min-height:50px}
+#acMsg{min-height:3em;margin:16px 0 0;font-weight:600}

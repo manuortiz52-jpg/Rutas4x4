@@ -1,7 +1,7 @@
 /* Rutas 4x4 — funcionamiento sin conexión */
-const VER = '20';
+const VER = '21';
 const SHELL = 'r4x4-shell-v' + VER, FONTS = 'r4x4-fonts';
-const FILES = ['./', 'index.html', 'app.js?v=' + VER, 'app.css?v=' + VER, 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/mqtt.min.js', 'vendor/leaflet-rotate.js', 'manifest.webmanifest', 'vp/index.json?v=' + VER, 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const FILES = ['./', 'index.html', 'acceso.js?v=' + VER, 'app.enc.json?v=' + VER, 'app.css?v=' + VER, 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/mqtt.min.js', 'vendor/leaflet-rotate.js', 'manifest.webmanifest', 'vp/index.json?v=' + VER, 'icon.svg', 'icon-192.png', 'icon-512.png'];
 const TILE_HOSTS = /(\.tile\.opentopomap\.org|tile\.openstreetmap\.org|www\.ign\.es)$/;
 const WAIT = 3500; // con cobertura muy mala no se espera más por la red: se abre la copia guardada
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())); });
