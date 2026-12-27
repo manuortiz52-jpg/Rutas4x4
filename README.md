@@ -23,6 +23,14 @@ Los datos de OpenStreetMap pueden estar incompletos: manda siempre la señalizac
 - **Golpe o vuelco** (se activa en Ajustes): cuenta atrás de 60 s y aviso al grupo en directo. Una app web no puede llamar ni enviar SMS sola, y solo funciona con la app abierta.
 - **Depósito:** con capacidad, consumo y nivel en Vehículo, cada ruta dice si te llega (25 % de margen más un 8 % del depósito).
 
+## Buscador y nombres en el mapa
+
+- La carpeta `lugares/` trae unos 187.000 lugares de España, Portugal y Andorra: pueblos, aldeas, barrios, comarcas, sierras, valles, espacios protegidos, embalses, picos, puertos, playas y campings (unos 2,4 MB comprimidos). La app los guarda en el móvil y la búsqueda funciona sin cobertura.
+- Entiende erratas, nombres en las otras lenguas («Elche», «Elx»), provincia o tipo («embalses Jaén»), coordenadas y enlaces de Google Maps. Si no está en la lista, pregunta en internet a [Photon](https://photon.komoot.io) (OpenStreetMap).
+- Al elegir un sitio se abre su ficha: cargar sus pistas y verlas en lista, tus rutas que pasan por allí, y los pueblos y sierras de alrededor.
+- Los nombres se dibujan sobre cualquier mapa y se quitan en Capas. Al conducir no salen.
+- **Actualizar:** `tools/lugares.py` baja los datos de [Overture Maps](https://overturemaps.org) (© OpenStreetMap y otros) y crea los archivos. Después sube `LUGV` en `app.js`.
+
 ## Vías pecuarias
 
 La carpeta `vp/` trae unos 120.000 km de vías pecuarias oficiales, en hojas de 1° × 1° (unos 4 MB comprimidas). La app las guarda enteras en el móvil la primera vez que se abre con conexión, las dibuja en marrón discontinuo y las compara con cada pista: si va por una vía clasificada, morado; si solo va en parte o la vía está sin clasificar, amarillo; si la cruza, nada.

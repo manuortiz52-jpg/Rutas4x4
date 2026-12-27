@@ -61,6 +61,7 @@ t('Se actualiza sola, pero nunca durante una grabación', async()=>{ const o={v:
   o.v=V+1; await force(a); await a.wait(1800); assert.equal(await cur(),String(V+1)); await a.p.goto(s.url+'#debug'); await a.wait(400);
   await a.click('#fabGo'); await a.run(line(0,1000)); o.v=V+2; await force(a); await a.wait(1500); assert.equal(await cur(),String(V+1)); assert.ok(await a.ev(()=>document.body.classList.contains('nav')));
   await stop(a); await a.btn('Guardar'); await a.btn('Guardar'); await a.wait(3000); assert.equal(await cur(),String(V+2)); assert.equal(await a.ev(()=>JSON.parse(localStorage.getItem('r4x4.v1')).trips.length),1); s.close(); return a; });
+try { require('./buscador.js')(t,{H,O}); } catch (e) { if (e.code!=='MODULE_NOT_FOUND') throw e; }
 try { require('./mejoras.js')(t,{H,O,stop,km,LV,loop}); } catch (e) { if (e.code!=='MODULE_NOT_FOUND') throw e; }
 
 (async()=>{ const s=await H.serve(); URL0=s.url; const f=process.argv[2]; const q=T.filter(x=>!f||x[0].includes(f)); let bad=0, n=q.length;
