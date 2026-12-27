@@ -1,5 +1,5 @@
 /* Rutas 4x4 — funcionamiento sin conexión */
-const VER = '21';
+const VER = '22';
 const SHELL = 'r4x4-shell-v' + VER, FONTS = 'r4x4-fonts';
 const FILES = ['./', 'index.html', 'acceso.js?v=' + VER, 'app.enc.json?v=' + VER, 'app.css?v=' + VER, 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/mqtt.min.js', 'vendor/leaflet-rotate.js', 'manifest.webmanifest', 'vp/index.json?v=' + VER, 'icon.svg', 'icon-192.png', 'icon-512.png'];
 const TILE_HOSTS = /(\.tile\.opentopomap\.org|tile\.openstreetmap\.org|www\.ign\.es)$/;
